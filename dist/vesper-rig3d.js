@@ -1,5 +1,5 @@
 import * as T from './vendor/three.module.js';
-const MODEL=new URL('./assets/fighters3d/vesper-v7/vesper-body.glb',import.meta.url);
+const MODEL=new URL('./assets/fighters3d/vesper-v7/vesper-body.glb?v=8',import.meta.url);
 const UNITS=184, HALF_PI=Math.PI/2;
 const sides=['R','L'];
 const required=['Pelvis','Spine','Chest','Neck','Head',...sides.flatMap(s=>['Clavicle','UpperArm','Forearm','Hand','Thigh','Shin','Foot','Toe'].map(n=>n+'.'+s))];
@@ -9,7 +9,7 @@ const semantic=new Map([...required,...hairNames].map(n=>[T.PropertyBinding.sani
 const boneName=node=>semantic.get(node.name)||node.userData?.name||node.name;
 const defs=[{s:'R',elbow:5,wrist:6,knee:9,ankle:10,arm:'nearShoulder',hip:'nearHip',shoe:'nearFoot'},{s:'L',elbow:3,wrist:4,knee:7,ankle:8,arm:'farShoulder',hip:'farHip',shoe:'farFoot'}];
 let checkout=null,pending=null;
-export const useVesperV7=(search=globalThis.location?.search||'')=>new URLSearchParams(search).get('art')==='vesper-v7';
+export const useVesperV7=(search=globalThis.location?.search||'')=>['vesper-v7','vesper-v8'].includes(new URLSearchParams(search).get('art'));
 export const hasVesperV7=()=>checkout!==null;
 function buildable(scene){
   if(!scene)return false;
@@ -53,7 +53,7 @@ export function fitRigBend(start,hinge,end,l1,l2,dst){
 export function buildSkinnedVesper(scene,alt=false){
   if(!buildable(scene))return null;
   const root=new T.Group(),unit=new T.Group();
-  root.name='Vesper / skinned V7';unit.rotation.y=HALF_PI;unit.scale.setScalar(UNITS);
+  root.name='Vesper / skinned V8';unit.rotation.y=HALF_PI;unit.scale.setScalar(UNITS);
   root.add(unit);unit.add(scene);root.updateMatrixWorld(true);
   const bones={},skeletons=new Set(),alternateMaterials=new Map();
   function alternate(m){
@@ -113,9 +113,9 @@ export function buildSkinnedVesper(scene,alt=false){
     spine.copy(pelvis).lerp(chest,.36);neck.copy(chest).lerp(head,.75);
     const lean=Math.atan2(chest.x-pelvis.x,chest.y-pelvis.y);
     const body=(p.torsoYaw??HALF_PI)-HALF_PI,hips=(p.hipYaw??HALF_PI)-HALF_PI;
-    face('Pelvis',pelvis,hips,0,-lean*.46);
+    face('Pelvis',pelvis,hips,0,-lean*(p.pelvisFollow??.46));
     point('Spine',spine,chest,body*.35);point('Chest',chest,neck,body);point('Neck',neck,head);
-    face('Head',head,((p.headYaw??HALF_PI)-HALF_PI)*.8,0,-lean*.27+(p.recoil||0)*.09);
+    face('Head',head,((p.headYaw??HALF_PI)-HALF_PI)*.8,0,-lean*(p.headFollow??.27)+(p.recoil||0)*.09);
     for(let i=0;i<2;i++){
       const d=defs[i],s=d.s,sign=i?-1:1,shoe=p[d.shoe]||{yaw:0,pitch:0,plant:1},n=k=>k+'.'+s;
       shoulder.fromArray(p[d.arm]);socket.fromArray(p[d.hip]);top.copy(chest).lerp(shoulder,.3);top.y+=9;
@@ -136,6 +136,14 @@ export function buildSkinnedVesper(scene,alt=false){
       point(n('Thigh'),socket,knee);point(n('Shin'),knee,ankle);
       q.setFromAxisAngle(Y,shoe.yaw||0).multiply(twist.setFromAxisAngle(Z,shoe.pitch||0)).multiply(bind[n('Foot')].rot);
       mount(n('Foot'),ankle,q);
+      const toe=bind[n('Toe')];
+      toe.node.quaternion.copy(toe.original);
+      if(shoe.toeCurl){
+        // Convert the stage's side axis to the toe's bind-local axes.
+        delta.copy(Z).applyQuaternion(twist.copy(toe.rot).invert());
+        toe.node.quaternion.multiply(twist.setFromAxisAngle(delta,shoe.toeCurl));
+      }
+      toe.node.updateWorldMatrix(false,false);
     }
     for(let i=0;i<hairNames.length;i++){
       const b=bind[hairNames[i]];if(!b)continue;

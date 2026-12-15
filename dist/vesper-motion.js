@@ -93,6 +93,141 @@ function stance(f,time){
   return {j,torso:1.03+turn+.05*shield,hip:1.53-turn*.62,head:1.04+turn*.21,charge:0,weight:0,lift:0,shock:0};
 }
 
+// Grounded kick: concrete keys put the entire body over the rear supporting
+// boot first. Hip track leads, knee unfolds next, and only then the toe reaches.
+function groundedKick(s,f,motion,track){
+  const a=f.action, tick=a.frame, hit=a.move.strikes[0], first=hit.frame;
+  const last=first+(hit.active??1)-1, low=f.pose==='sweep';
+  const rest=s.j, original=asStage(motion,rest);
+  const timing=clamp(tick/Math.max(1,first),0,1);
+  const load=ease(timing/.38), hipDrive=ease((timing-.43)/.57);
+  const kneeDrive=ease((timing-.55)/.45), toeDrive=ease((timing-.69)/.31);
+  const tail=clamp((tick-last)/Math.max(1,a.move.duration-last-1),0,1);
+  const contact=tick>=first&&tick<=last;
+  const launch=tick<=last, release=ease(tail/.33), settle=ease((tail-.43)/.57);
+  const face=f.facing<0?-1:1,x=f.x??0;
+  if(track){
+    if(track.kickAction!==a||track.kickFighter!==f||track.kickFace!==face){
+      // Carry the last planted sole when coming out of a step. For a new
+      // stationary action, use exactly its own rear boot on the floor.
+      const known=track.fighter===f&&track.facing===face?track.feet?.[1]:null;
+      track.kickSole=known&&Math.abs(known[0]-x)<105?known[0]:x+face*rest[FA][0];
+      Object.assign(track,{kickAction:a,kickFighter:f,kickFace:face});
+    }
+  }
+  const sole=track?face*(track.kickSole-x):
+    contact&&original ? original[FA][0]:rest[FA][0];
+  const support=blend(sole,rest[FA][0],ease((tail-.87)/.13));
+  const chamber=copy(rest), extend=copy(rest), recoil=copy(rest);
+  // x values are measured from the supporting shoe, not world origin:
+  // the torso counterleans away from the reaching leg and never stays
+  // vertically stacked over the old standing center.
+  const set=(key,i,x,y,z)=>{key[i]=[x+support,y,z];};
+  set(chamber, H,17,low?102:147,-13);
+  set(chamber, C,19,low?169:220,-14);
+  set(chamber, N,33,low?220:272,-9);
+  set(chamber, FK,8,low?70:87,-31);
+  set(chamber, K,104,low?64:163,33);
+  set(chamber, A,83,low?26:117,50);
+  set(chamber, E,-19,low?140:200,44);
+  set(chamber, W,-10,low?175:213,53);
+  set(chamber, FE,42,low?150:208,-23);
+  set(chamber, FW,56,low?192:258,-17);
+  set(extend, H,41,low?91:170,-10);
+  set(extend, C,15,low?152:239,-12);
+  set(extend, N,31,low?212:288,-9);
+  set(extend, FK,26,low?59:88,-31);
+  set(extend, K,126,low?47:163,23);
+  set(extend, A,207,low?20:163,30);
+  set(extend, E,-18,low?121:193,47);
+  set(extend, W,-7,low?151:219,55);
+  set(extend, FE,37,low?151:209,-26);
+  set(extend, FW,58,low?190:268,-14);
+  set(recoil, H,27,low?120:151,-9);
+  set(recoil, C,23,low?197:225,-10);
+  set(recoil, N,33,low?246:277,-5);
+  set(recoil, FK,16,low?69:87,-28);
+  set(recoil, K,111,low?67:156,37);
+  set(recoil, A,103,low?28:112,42);
+  set(recoil, E,-12,low?164:204,42);
+  set(recoil, W,9,low?204:236,52);
+  set(recoil, FE,38,low?186:217,-22);
+  set(recoil, FW,58,low?221:264,-16);
+  if(original){
+    for(const i of [A,W,FW]){extend[i][0]=original[i][0];extend[i][1]=original[i][1];}
+    // Keep the pure, non-stateful sample backward-compatible at contact.
+    // In the rendered match only the *support* foot is world-locked.
+    if(!track&&contact){extend[FA][0]=original[FA][0];extend[FA][1]=original[FA][1];}
+  }
+  for(const key of [chamber,extend,recoil])key[FA]=[support,17,-31];
+  if(launch){
+    const legs=[K,A], end=i=>i===A?toeDrive:legs.includes(i)?kneeDrive:hipDrive;
+    s.j=rest.map((p,i)=>p.map((v,k)=>blend(blend(v,chamber[i][k],load),extend[i][k],end(i))));
+  }else s.j=mix(mix(extend,recoil,release),rest,settle);
+  s.j[FA]=[support,17,-31];
+  s.torso-=.18*hipDrive*(1-tail);s.hip+=.39*hipDrive*(1-tail);
+  s.head-=.038*hipDrive*(1-tail);s.charge=load*(1-hipDrive);s.weight=hipDrive*(1-tail);
+  s.lift=release*(1-settle);s.headFollow=.23;s.pelvisFollow=.28;
+  s.nearToeCurl=low?.13*toeDrive*(1-settle):-.24*toeDrive*(1-settle);
+  s.farToeCurl=.06*hipDrive*(1-settle);s.artDirectedKick=!low;
+  return s;
+}
+
+// Separate the launch, roll and ground catch instead of holding two folded
+// knees directly below the torso. Writes only model-local joints; the match's
+// physics still owns height, direction, time of flight, and get-up timing.
+const THROW_HOLD=[
+  [8,157,1],[-10,239,-3],[-17,288,-9],[28,215,-30],[45,244,-15],
+  [-31,209,40],[27,251,29],[-36,95,-25],[-50,17,-32],[54,101,29],[57,17,34],
+];
+const THROW_LIFT=[
+  [19,158,3],[-25,230,-9],[-39,264,-12],[21,220,-29],[63,240,-9],
+  [-41,205,43],[13,229,38],[-8,86,-25],[-29,14,-37],[107,112,32],[118,55,37],
+];
+const THROW_ROLL=[
+  [12,129,9],[-64,163,-9],[-110,181,-13],[2,161,-32],[38,140,-19],
+  [-71,195,39],[-30,242,25],[57,66,-22],[77,20,-26],[102,148,33],[177,115,41],
+];
+const THROW_DESCEND=[
+  [28,68,7],[-65,83,-6],[-111,103,-9],[-18,96,-34],[31,72,-27],
+  [-68,111,38],[-55,161,37],[84,56,-24],[153,17,-28],[115,85,32],[188,53,46],
+];
+const THROW_FLOOR=[
+  [24,39,7],[-70,35,-6],[-118,41,-12],[-26,42,-30],[29,28,-24],
+  [-71,60,38],[-49,94,33],[98,30,-23],[166,17,-26],[127,58,33],[182,33,43],
+];
+const THROW_SETTLED=[
+  [21,35,6],[-72,35,-5],[-121,39,-10],[-27,39,-29],[22,22,-23],
+  [-71,49,39],[-17,47,30],[83,25,-24],[153,17,-27],[112,39,31],[177,17,40],
+];
+const THROW_RISE=[
+  [-11,89,-7],[-28,163,-8],[-14,207,0],[1,149,-27],[24,179,-16],
+  [-56,123,30],[-43,76,41],[-35,52,-24],[-52,17,-31],[52,59,27],[44,17,33],
+];
+function thrown(s,f,p){
+  const r=f.reaction;
+  if(f.grounded===false){
+    const u=clamp((8.4-(f.vy??8.4))/16.9,0,1);
+    // Short braced lift, long tilted roll, then rear boot leads the catch.
+    if(u<.24)s.j=mix(THROW_HOLD,THROW_LIFT,ease(u/.24));
+    else if(u<.56)s.j=mix(THROW_LIFT,THROW_ROLL,ease((u-.24)/.32));
+    else if(u<.89)s.j=mix(THROW_ROLL,THROW_DESCEND,ease((u-.56)/.33));
+    else s.j=mix(THROW_DESCEND,THROW_FLOOR,ease((u-.89)/.11));
+    s.torso=1.02+.51*ease(u/.63);s.hip=1.47+.46*ease(u/.57);s.head=1.14+.36*ease(u/.75);
+    s.headFollow=.90;s.pelvisFollow=.92;
+    s.nearToeCurl=.27*Math.sin(Math.PI*u);s.farToeCurl=-.17*Math.sin(Math.PI*u);
+    s.shock=.85*(1-ease(u/.68));s.lift=u;s.throwProgress=u;
+  }else{
+    const u=clamp((18-(r?.remaining??0))/18,0,1);
+    const settle=ease(u/.26),rise=f.hp>0?ease((u-.47)/.27):0,stand=f.hp>0?ease((u-.76)/.24):0;
+    s.j=mix(mix(mix(THROW_FLOOR,THROW_SETTLED,settle),THROW_RISE,rise),NEUTRAL,stand);
+    s.torso=1.53-.50*rise;s.hip=1.93-.40*rise;s.head=1.50-.46*rise;
+    s.headFollow=1-.75*rise;s.pelvisFollow=1-.65*rise;
+    s.nearToeCurl=.18*(1-settle);s.farToeCurl=0;
+    s.shock=.55*(1-settle);s.lift=1-rise;s.throwProgress=1+u;
+  }
+  return s;
+}
 function strike(s,f,motion,t){
   const action=f.action;
   if(!action||!action.move?.strikes?.length)return s;
@@ -156,8 +291,11 @@ function strike(s,f,motion,t){
   s.head+=.05*wind-.06*drive;s.charge=wind;s.weight=drive;s.lift=release;
   return s;
 }
-function react(s,f,m,p={}){
+function react(s,f,m,p={},track){
   const pose=f.pose, r=f.reaction, u=r ? clamp(1-r.remaining/Math.max(1,r.duration),0,1) : clamp(f.t??0,0,1);
+  if(track && (pose!=='down'||track.throwReaction!==r))track.throwReaction=null;
+  if(track && r&&p.contact?.type==='throw')track.throwReaction=r;
+  if(pose==='down'&&(p.contact?.type==='throw'||(r&&track?.throwReaction===r)))return thrown(s,f,p);
   if(!r && pose!=='hurt' && pose!=='down')return s;
   const recoil=(1-ease(u/.82))*(p.contact?.damage>=10?1:.76);
   const localY=(p.contact?.y??(pose==='lowguard'?61:155))-(f.y??0);
@@ -224,7 +362,8 @@ const side=(a,r,yaw,k,y)=>[a[0]-k*Math.cos(yaw)*r,a[1]+y,a[2]+k*Math.sin(yaw)*r]
 export function sampleVesper(f,motion,time=0,track,presentation={}){
   const pose=f.pose??'idle',t=motion?.t??f.t??0,local=asStage(motion,NEUTRAL);
   let s=stance(f,time);
-  if(f.action)s=strike(s,f,motion,t);
+  if(f.action&&f.grounded!==false&&['kick','sweep'].includes(pose))s=groundedKick(s,f,motion,track);
+  else if(f.action)s=strike(s,f,motion,t);
   else if(pose==='jump'){
     const a=copy(AIR), u=clamp(f.t??t,0,1), open=ease((u-.64)/.36);
     for(const i of [A,FA,K,FK])shift(a,i,0,-17*open,0);
@@ -233,7 +372,7 @@ export function sampleVesper(f,motion,time=0,track,presentation={}){
   }else if(pose==='dash' && local){
     s.j=mix(s.j,local,ease(t/.30)*(1-ease((t-.58)/.42)));
   }
-  s=react(s,f,motion,presentation);
+  s=react(s,f,motion,presentation,track);
   const j=s.j,aerial=f.grounded===false||pose==='jump'||pose==='airkick';
   const land=Number.isFinite(presentation.landAge)?presentation.landAge:99;
   if(land>=0&&land<12&&!aerial&&!f.reaction&&!f.action){
@@ -243,8 +382,11 @@ export function sampleVesper(f,motion,time=0,track,presentation={}){
   const foot=(i,isNear)=>{
     const plant=aerial||pose==='down'?0:ease((37-j[i][1])/20);
     const kick=isKick(f)&&isNear, tilt=isNear?motion?.footTilt:motion?.backTilt;
+    const fling=s.throwProgress!=null&&s.throwProgress<1
+      ? (isNear?.42:-.24)*Math.sin(Math.PI*s.throwProgress) : 0;
     return {plant, yaw:blend(kick?.06:isNear?-.34:.41,isNear?-.33:.46,plant),
-      pitch:plant>=.995?0:-(tilt??(aerial?-.11:0))*(1-plant)};
+      pitch:plant>=.995?0:-(tilt??(aerial?-.11:0))*(1-plant)+fling,
+      toeCurl:(isNear?s.nearToeCurl:s.farToeCurl)??0};
   };
   const nearFoot=foot(A,true),farFoot=foot(FA,false);
   followFoot(f,time,j,[nearFoot.plant,farFoot.plant],track);
@@ -255,5 +397,6 @@ export function sampleVesper(f,motion,time=0,track,presentation={}){
   return {j,nearShoulder:side(j[C],34,back,1,16),farShoulder:side(j[C],34,back,-1,16),
     nearHip:side(j[H],19,hip,1,-3),farHip:side(j[H],19,hip,-1,-3),nearFoot,farFoot,
     torsoYaw:back,hipYaw:hip,headYaw,scale:1,t,drive:s.weight,recoil:s.shock,reaction:f.reaction?.pose||'',
-    ponytail:hair(f,s,time,nearFoot.pitch),rigFootOffset:7.3};
+    ponytail:hair(f,s,time,nearFoot.pitch),rigFootOffset:7.3,
+    headFollow:s.headFollow,pelvisFollow:s.pelvisFollow,throwProgress:s.throwProgress,artDirectedKick:s.artDirectedKick};
 }

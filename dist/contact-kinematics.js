@@ -86,7 +86,11 @@ export function reconcileContact(fighters,poses,yaws,hit){
   const tip=leg?10:6,joint=leg?9:5;
   const strength=1-smooth((age-1)/8);
   const height=low?hips[1]*.56:launcher?mix(center[1],jaw[1],.68):leg?mix(hips[1],center[1],.64):mix(center[1],jaw[1],.32);
-  const contact=[mix(hips[0],center[0],.75)-direction*(hit.kind==='block'?44:30),height,17];
+  // The weighted Vesper boot needs to clear the near arm's silhouette to
+  // read on the side camera. Actor endpoints and sparks remain paired.
+  const surface=pa.artDirectedKick&&hit.move==='kick';
+  const reach=hit.kind==='block'?44:surface?39:30;
+  const contact=[mix(hips[0],center[0],.75)-direction*reach,height,surface?42:17];
   const before=point(a,ya,pa.j[tip]);
   // Never move a glove across the whole arena to cover an early event.
   const within=Math.abs(before[0]-contact[0])<107&&Math.abs(before[1]-contact[1])<124;

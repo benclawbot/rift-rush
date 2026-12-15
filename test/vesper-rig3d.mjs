@@ -12,6 +12,7 @@ import {sampleMotion} from '../dist/motion.js';
 test('opt-in Vesper does not change default art',()=>{
   assert.equal(useVesperV7(''),false);
   assert.equal(useVesperV7('?art=vesper-v7'),true);
+  assert.equal(useVesperV7('?art=vesper-v8'),true);
 });
 
 test('bundled Vesper GLB is skinned, deforms in both facings, and mirror instances own independent bones',async()=>{

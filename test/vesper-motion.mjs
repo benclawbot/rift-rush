@@ -78,3 +78,62 @@ test('high and low reactions separate at the gaze while keeping both heels groun
   assert.ok(l.j[2][0]>h.j[2][0]+15);
   assert.deepEqual(h.j[8],l.j[8]);assert.deepEqual(h.j[10],l.j[10]);
 });
+
+test('grounded kick gathers over one world support before the authored contact',()=>{
+  for (const facing of [-1,1]){
+    const b=new Combat({p1:1,p2:2,mode:'training',seed:7});
+    const f=b.fighters[0], r=b.fighters[1];
+    f.x=600;r.x=f.x+facing*140;f.facing=facing;
+    const track={};
+    let foot, contact=0, coil,hit, frames=0;
+    for(let tick=0;tick<55;tick++){
+      b.step([tick===0?{kick:true}:{}]);
+      if(!f.action)break;
+      const m=sampleMotion(f,tick/60), p=sampleVesper(f,m,tick/60,track);
+      const frame=f.action.frame;
+      if(frame<=18){
+        const current=f.x+p.j[8][0]*facing;
+        foot??=current;
+        assert.ok(Math.abs(current-foot)<1e-6, 'rear foot does not skate');
+        assert.equal(p.j[8][1],17);assert.equal(p.farFoot.plant,1);
+      }
+      if(frame===5)coil=p;
+      if(frame>=9&&frame<=11){
+        hit=p;
+        const authored=retargetArtPose(m.j);
+        for(const i of [4,6,10])assert.deepEqual(p.j[i].slice(0,2),[authored[i][0],-authored[i][1]]);
+        contact++;
+      }
+      frames++;
+    }
+    assert.ok(contact>=3&&frames>19);
+    assert.ok(coil.j[9][1]>145 && (hit.j[9][0]-hit.j[8][0])>(coil.j[9][0]-coil.j[8][0])+17);
+    assert.ok((coil.j[0][0]-coil.j[8][0])<(hit.j[0][0]-hit.j[8][0])-13,'body leads the knee');
+    assert.ok(hit.j[1][0]<hit.j[0][0]-13,'upper body visibly counterbalances');
+  }
+});
+
+test('actual throw keeps the existing launch, then unfolds legs at staggered heights and catches on the rear shoe',()=>{
+  const events=[];
+  const b=new Combat({p1:2,p2:1,mode:'training',seed:8,onEvent:e=>events.push(e)});
+  const [a,d]=b.fighters;
+  a.x=500;d.x=599;
+  const track={};
+  let apex,fall,land;
+  for(let tick=0;tick<63;tick++){
+    b.step([tick===0?{throw:true}:{}]);
+    if(d.pose!=='down')continue;
+    const last=events.find(e=>e.type==='throw');
+    const q=sampleVesper(d,sampleMotion(d,tick/60),tick/60,track,{contact:tick<24?last:null});
+    if(!d.grounded&&Math.abs(d.vy)<1.5)apex=q;
+    if(!d.grounded&&d.vy<-5)fall=q;
+    if(d.grounded&&!land)land=q;
+  }
+  assert.ok(apex&&fall&&land);
+  assert.ok(Math.abs(apex.j[8][1]-apex.j[10][1])>50,'legs do not tuck symmetrically at apex');
+  assert.ok(fall.j[0][0]-fall.j[1][0]>50,'torso rolls toward horizontal');
+  assert.equal(land.j[8][1],17,'rear shoe leads ground catch');
+  assert.ok(land.j[10][1]>land.j[8][1]+10,'near leg relaxes later');
+  assert.ok(land.j[1][1]<67);
+  assert.equal(events.filter(e=>e.type==='throw').length,1);
+});

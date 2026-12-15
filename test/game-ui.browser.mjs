@@ -196,8 +196,8 @@ test('Vesper art preview works through mobile Training and keeps old art if the 
     for(const failed of [false,true]){
       const page=await gamePage(browser,device,'?quality=low&art=vesper-v7');
       const errors=[];page.on('pageerror',e=>errors.push(e.message));
-      if(failed)await page.route('**/vesper-body.glb',route=>route.fulfill({status:503,body:''}));
-      const load=page.waitForResponse(r=>r.url().endsWith('/vesper-body.glb'));
+      if(failed)await page.route(/vesper-body\.glb(?:\?.*)?$/,route=>route.fulfill({status:503,body:''}));
+      const load=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/vesper-body.glb'));
       await page.locator('.home-item').nth(2).tap();
       await page.getByRole('heading',{name:'Choose fighter'}).waitFor();
       await page.locator('.pick').nth(1).tap();

@@ -83,3 +83,15 @@ test('Rei crosses behind the opponent in presentation only, returning to plane a
   rei.action.frame=14;assert.ok(Math.abs(sidestepDepth(rei,opponent))<.001);
   assert.equal(rei.x,610);
 });
+
+test('Vesper boot stays paired with the guard at the outer visual correction limit',()=>{
+  const fighters=[{x:440,y:0,facing:1},{x:566,y:0,facing:-1}];
+  const before=structuredClone(fighters);
+  const attacker=fresh(),guard=fresh();attacker.artDirectedKick=true;
+  attacker.j[10][0]=181;
+  const oldGuard=guard.j[6].slice();
+  const contact=reconcileContact(fighters,[attacker,guard],[0,-Math.PI],{kind:'block',age:0,move:'kick',owner:0,target:1});
+  assert.ok(contact?.strike==='kick'&&contact.z>35);
+  assert.notDeepEqual(oldGuard,guard.j[6]);
+  assert.deepEqual(fighters,before);
+});
