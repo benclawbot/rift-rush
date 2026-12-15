@@ -1,5 +1,7 @@
 import * as T from './vendor/three.module.js';
 import {createFighterModel} from './fight-models3d.js';
+import {makeVesperV7,preloadVesperV7,useVesperV7} from './vesper-rig3d.js';
+import {sampleVesper} from './vesper-motion.js';
 import {createStage3D,STAGE_LIGHT_RIGS} from './fight-stage3d.js';
 import {pose3D} from './fight-pose3d.js';
 import {sampleMotion} from './motion.js';
@@ -47,7 +49,9 @@ export class Preview3D {
       this.bounce.color.setHex(0xdfeeff);this.bounce.intensity=1.8;this.key.intensity=3;this.rim.intensity=1.7;
       this.fighter=new Combat({p1:id,seed:31}).fighters[0];
       this.fighter.poseFrames=30;
-      this.model=createFighterModel(T,id);
+      const skin=id===1&&useVesperV7()&&await preloadVesperV7();
+      if(ticket!==this.ticket)return false;
+      this.model=(skin&&makeVesperV7())||createFighterModel(T,id);
       this.scene.add(this.model.root);
     }else{
       const plate=new Image();plate.src='assets/arena'+id+'.webp';
@@ -74,7 +78,8 @@ export class Preview3D {
     if(this.model){
       const motion=sampleMotion(this.fighter,time);
       this.model.root.rotation.y=time?Math.sin(time*.85)*.08:0;
-      this.model.update(pose3D(this.fighter,motion,time),time,this.fighter);
+      const pose=this.model.isVesperV7?sampleVesper(this.fighter,motion,time):pose3D(this.fighter,motion,time);
+      this.model.update(pose,time,this.fighter);
     }
     this.stage?.update?.(time,Math.round(time*60));
     this.render.render(this.scene,this.camera);

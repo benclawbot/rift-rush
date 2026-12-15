@@ -149,6 +149,7 @@ export class Arena {
     this.graphicsProfile=profile;
     this.three?.dispose();this.three=null;
     this.canvas.dataset.rendererProfile=profile;
+    delete this.canvas.dataset.vesperModel;
     if(profile==='canvas'){
       this.canvas.dataset.renderer='canvas-2d';
       this.canvas.dataset.rendererReason='selected';
@@ -287,6 +288,8 @@ export class Arena {
           for(const spark of this.sparks)if(spark.shot===burst){spark.x+=dx;spark.y+=dy;}
         }
         this.canvas.dataset.renderer=layer?'webgl3d':'canvas-fallback';
+        if(layer?.dataset.vesperModel)this.canvas.dataset.vesperModel=layer.dataset.vesperModel;
+        else delete this.canvas.dataset.vesperModel;
         this.canvas.dataset.rendererReason=layer?'':(this.three.reason||'render-error');
       }catch{
         this.three.dispose?.();this.three=null;

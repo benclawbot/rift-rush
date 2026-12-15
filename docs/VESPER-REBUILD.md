@@ -1,0 +1,35 @@
+# Vesper full-body prototype
+
+This pass changes the presentation of one fighter, not the cast or the rules. The
+design target is Vesper's original Rift Rush sheet: a raspberry cropped moto
+jacket, high-waisted cargo trousers, wraps and boots, hoops, and a dark ponytail
+with magenta in it. The quality reference is a real match at the normal side
+camera, not a model-viewer close-up.
+
+## Boundary between art and gameplay
+
+The new asset is a weighted glTF character. Existing simulation frames, hit
+records and world placement remain authoritative. Animation can add a
+preparation, weight shift, and recovery but must not cause a hit, move a root,
+or finish an action. Validate attack frames against the existing visual contact
+points, and test both sides and mirror matches. Preserve the legacy rig whenever
+an asset cannot load, and the existing Canvas fallback when WebGL is unavailable.
+
+## Provenance
+
+Vesper design, Blender construction, and motion for this prototype are original
+Rift Rush work. The offline pipeline was informed by the public IRONBLOOD
+implementation, but no IRONBLOOD code or assets are included. The Three.js r180
+glTF tools are distributed under the existing Three.js MIT notice in
+`dist/vendor/THREE-LICENSE.txt`.
+
+## Try it
+
+Open Rift Rush with `?art=vesper-v7`, then pick **Training → Vesper →
+Onyx → Neon Heights**. With WebGL2, Vesper uses the new art. With Canvas
+or if the new asset cannot load, the existing model still works. Without the
+query flag the game doesn't fetch the preview asset.
+
+The web asset is roughly 1.35 MB, with 58,874 triangles. This is an opt-in art
+trial, not a physical-phone performance claim or a replacement for any of the
+other fighters.
