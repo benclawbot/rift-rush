@@ -345,7 +345,8 @@ function attack(m, f, pose, style, id) {
     sway(j,-12*coil,9*coil);
     extension=1-.86*coil;
   } else {
-    const u=(frame-last)/(duration-last);
+    const finish=last+(hits?.at(-1).active??1)-1;
+    const u=Math.max(0,frame-finish)/Math.max(1,duration-finish);
     const recoil=at(u,0,.18)*(1-at(u,.18,.56));
     const pull=at(u,.08,.44)*(1-at(u,.44,.95));
     const end=signature?.hits.at(-1) || impact;
@@ -432,7 +433,8 @@ export function sampleMotion(f, time=0) {
     attack(m,f,pose,style,id);
     if(f.grounded && f.action) {
       const {strikes,duration}=f.action.move;
-      const last=strikes.at(-1).frame;
+      const end=strikes.at(-1);
+      const last=end.frame+(end.active??1)-1;
       const recovery=at(frame,last+(duration-last)*.59,duration-1);
       if(recovery>0){
         const resting=idleStance(id,time,.35);

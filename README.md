@@ -73,3 +73,12 @@ Open [localhost on port 3000](http://localhost:3000/). Run `npm test` with a cur
 ### 3D match presentation
 
 Matches use original WebGL2 mesh fighters, independently turning feet, planted stances, and dimensional arenas in front of painted backdrops. The camera moves closer during exchanges and widens for jumps and corner-to-corner spacing. Side-view movement, frame data and hitboxes are unchanged. Canvas is available automatically if WebGL2 is unavailable or by appending `?render=2d`. The Screen Shake setting and system reduced-motion preference govern the brief camera kick on heavy hits and supers.
+
+#### Match and production notes
+
+The camera moves in the 3D scene itself while keeping effects anchored to combat coordinates. Impact light, the defensive flash and camera weight are all presentation; they don't change collision. **Options → Screen shake** and the device's reduced-motion preference still apply.
+
+- Grounded normals have fighter-specific startup, reach and recovery. A normal can connect during its short active window, but it cannot hit twice. Confirmed hits, blocks and whiffs have separate cancel rules.
+- **Training → Pause → Training controls** has input history, a frame display and dummy recording/replay. While recording, the first controller drives the dummy. Recordings last up to eight seconds.
+- Automatic 3D settings give touch devices less GPU work. For troubleshooting add `?quality=low`, `?quality=medium` or `?quality=high`. Sustained slow frames reduce render resolution, not simulation rate. `?render=2d` bypasses WebGL entirely.
+- All models, stages, effects and costumes are original. No reference game footage, characters, branding or code ship with the build.

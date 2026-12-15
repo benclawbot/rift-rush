@@ -140,7 +140,6 @@ const IMPACTS = {
   hit: { start: 185, end: 63, length: 0.16, noise: 1260, gain: 0.35 },
   heavy: { start: 158, end: 39, length: 0.24, noise: 870, gain: 0.47 },
   block: { start: 590, end: 284, length: 0.14, noise: 2330, gain: 0.22 },
-  land: { start: 114, end: 44, length: 0.13, noise: 350, gain: 0.19 },
   throw: { start: 184, end: 43, length: 0.29, noise: 720, gain: 0.42 },
 };
 
@@ -166,6 +165,51 @@ const SAMPLE_NAMES = [
 
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
 
+// Low, nearly subliminal textures under the music. No downloaded ambience,
+// convolution, per-frame nodes, or one-shot timers are needed.
+const AMBIENCE = {
+  arena0: { low: 66, high: 610, rate: 0.73, wash: 0.059, tones: [57, 116], buzz: 0.011, motion: 0.17, sweep: 122 },
+  arena1: { low: 105, high: 1180, rate: 0.58, wash: 0.080, tones: [], buzz: 0, motion: 0.11, sweep: 295 },
+  arena2: { low: 126, high: 2570, rate: 0.92, wash: 0.074, tones: [41, 83], buzz: 0.009, motion: 0.23, sweep: 495 },
+};
+const CONTACT_DUCK = {
+  heavy: [0.83, 0.043, 0.11],
+  counter: [0.72, 0.077, 0.15],
+  super: [0.55, 0.300, 0.21],
+  superHit: [0.61, 0.124, 0.18],
+  clash: [0.77, 0.065, 0.16],
+  throw: [0.78, 0.061, 0.15],
+};
+const LAND = {
+  arena0: { thud: 113, grit: 1160, tail: 0.116 },
+  arena1: { thud: 152, grit: 690, tail: 0.096 },
+  arena2: { thud: 99, grit: 2090, tail: 0.147 },
+};
+
+export function combatCue(event = {}) {
+  const { type, x, damage, combo, move, counter, armored, super: superMove, knockdown } = event;
+  const force = Number.isFinite(damage) ? Math.max(0.22, clamp(damage / 21, 0, 1)) : undefined;
+  let name = type;
+  if (type === "hit") {
+    name = superMove ? "super-hit" : counter ? "counter" : (damage > 9 || knockdown) ? "heavy" : "hit";
+  } else if (type === "timeout") {
+    name = "ko";
+  }
+  return {
+    name,
+    options: {
+      pan: Number.isFinite(x) ? clamp(x / 640 - 1, -0.85, 0.85) : 0,
+      intensity: force,
+      combo: Number.isFinite(combo) ? combo : 0,
+      move,
+      counter: Boolean(counter),
+      armored: Boolean(armored),
+      super: Boolean(superMove),
+      knockdown: Boolean(knockdown),
+    },
+  };
+}
+
 export class AudioEngine {
   constructor() {
     this.context = null;
@@ -184,6 +228,9 @@ export class AudioEngine {
     this.samples = new Map();
     this.impactCursor = new Map();
     this.announcement = null;
+    this.ambience = null;
+    this.impactDuckUntil = 0;
+    this.impactDuckLevel = 1;
     this.onVisibility = this.onVisibility.bind(this);
   }
 
@@ -211,6 +258,7 @@ export class AudioEngine {
     const next = has(SCORES, scene) ? scene : "off";
     if (this.scene === next) return;
     this.scene = next;
+    this.resetDucking();
     this.fightBuffer = null;
     this.fightOffset = 0;
     this.startTrack();
@@ -232,6 +280,7 @@ export class AudioEngine {
     this.musicBus = context.createGain();
     this.effectsBus = context.createGain();
     this.speechDuck = context.createGain();
+    this.actionDuck = context.createGain();
     this.output = context.createGain();
     this.output.gain.value = this.muted ? 0 : 0.83;
     this.musicBus.gain.value = this.musicVolume;
@@ -244,7 +293,8 @@ export class AudioEngine {
     compressor.attack.value = 0.004;
     compressor.release.value = 0.13;
     this.musicBus.connect(this.speechDuck);
-    this.speechDuck.connect(compressor);
+    this.speechDuck.connect(this.actionDuck);
+    this.actionDuck.connect(compressor);
     this.effectsBus.connect(compressor);
     compressor.connect(this.output);
     this.output.connect(context.destination);
@@ -324,6 +374,8 @@ export class AudioEngine {
         this.fightOffset = (this.context.currentTime - this.track.origin) % this.track.period;
       }
       this.stopTrack();
+      this.stopAmbience(true);
+      this.resetDucking();
       this.suspend();
     } else {
       this.resume();
@@ -348,7 +400,11 @@ export class AudioEngine {
 
   startTrack() {
     this.stopTrack();
-    if (this.scene === "off" || !this.context || this.context.state !== "running" || document.hidden) return;
+    if (this.scene === "off" || !this.context || this.context.state !== "running" || document.hidden) {
+      this.stopAmbience();
+      return;
+    }
+    this.syncAmbience(this.scene);
     const bus = this.context.createGain();
     const duck = this.context.createGain();
     const now = this.context.currentTime;
@@ -367,6 +423,105 @@ export class AudioEngine {
     // procedural score available on slow networks and if decoding fails.
     track.fallback = setTimeout(() => this.startSynth(track), 1400);
     this.playFightMusic(track, music);
+  }
+
+  resetDucking() {
+    const now = this.context?.currentTime ?? 0;
+    const gain = this.actionDuck?.gain;
+    if (gain) {
+      this.holdParam(gain, now);
+      gain.setTargetAtTime(1, now, 0.055);
+    }
+    this.impactDuckUntil = 0;
+    this.impactDuckLevel = 1;
+  }
+
+  holdParam(param, time) {
+    // Safari and older browsers may lack cancelAndHoldAtTime.
+    if (typeof param.cancelAndHoldAtTime === "function") param.cancelAndHoldAtTime(time);
+    else param.cancelScheduledValues(time);
+  }
+
+  duckImpact(type, time) {
+    const recipe = CONTACT_DUCK[type];
+    const gain = this.actionDuck?.gain;
+    if (!recipe || !gain) return;
+    const [requested, hold, recover] = recipe;
+    const stillDucked = this.impactDuckUntil > time;
+    const level = stillDucked ? Math.min(requested, this.impactDuckLevel) : requested;
+    const end = Math.max(time + hold, this.impactDuckUntil);
+    const now = this.context.currentTime;
+    this.impactDuckLevel = level;
+    this.impactDuckUntil = end;
+    this.holdParam(gain, now);
+    gain.setTargetAtTime(level, now, 0.012);
+    gain.setTargetAtTime(1, end, recover * 0.42);
+  }
+
+  syncAmbience(scene) {
+    if (this.ambience?.scene === scene) return;
+    this.stopAmbience();
+    const profile = AMBIENCE[scene], ctx = this.context;
+    if (!profile || !this.noiseBuffer || !this.effectsBus) return;
+    const now = ctx.currentTime;
+    const bus = ctx.createGain(), texture = ctx.createGain();
+    const wash = ctx.createBufferSource(), low = ctx.createBiquadFilter(), high = ctx.createBiquadFilter();
+    wash.buffer = this.noiseBuffer;
+    wash.loop = true;
+    wash.playbackRate.value = profile.rate;
+    high.type = "highpass";
+    high.frequency.value = profile.low;
+    high.Q.value = 0.4;
+    low.type = "lowpass";
+    low.frequency.value = profile.high;
+    low.Q.value = 0.35;
+    texture.gain.value = profile.wash;
+    wash.connect(high);
+    high.connect(low);
+    low.connect(texture);
+    texture.connect(bus);
+    bus.connect(this.effectsBus);
+    const lfo = ctx.createOscillator(), sweep = ctx.createGain();
+    lfo.frequency.value = profile.motion;
+    sweep.gain.value = profile.sweep;
+    lfo.connect(sweep);
+    sweep.connect(low.frequency);
+    bus.gain.value = 0;
+    bus.gain.setTargetAtTime(1, now, 0.19);
+    const hums = profile.tones.map((frequency, n) => {
+      const oscillator = ctx.createOscillator();
+      const gain = ctx.createGain();
+      oscillator.type = n ? "triangle" : "sine";
+      oscillator.frequency.value = frequency;
+      gain.gain.value = profile.buzz / (n ? 2.2 : 1);
+      oscillator.connect(gain);
+      gain.connect(bus);
+      return [oscillator, gain];
+    });
+    this.ambience = { scene, bus, wash, low, high, texture, lfo, sweep, hums };
+    wash.start(now);
+    lfo.start(now);
+    for (const [oscillator] of hums) oscillator.start(now);
+  }
+
+  stopAmbience(immediate = false) {
+    if (!this.ambience) return;
+    const now = this.context.currentTime;
+    const { bus, wash, low, high, texture, lfo, sweep, hums } = this.ambience;
+    this.ambience = null;
+    const dispose = () => {
+      for (const node of [bus, wash, low, high, texture, lfo, sweep, ...hums.flat()]) node.disconnect();
+    };
+    if (immediate) {
+      dispose();
+    } else {
+      bus.gain.setTargetAtTime(0, now, 0.039);
+      wash.onended = dispose;
+    }
+    const stop = now + (immediate ? 0 : 0.24);
+    wash.stop(stop);
+    lfo.stop(stop);
+    for (const [oscillator] of hums) oscillator.stop(stop);
   }
 
   startSynth(track) {
@@ -521,7 +676,8 @@ export class AudioEngine {
   }
 
   sfx(name, opts = {}) {
-    if (!this.context || this.muted || document.hidden) return;
+    opts ??= {};
+    if (!this.context || this.muted || this.effectsVolume <= 0 || document.hidden) return;
     if (this.context.state !== "running") {
       if (this.resumePending) this.pendingEffect = { name, opts, requested: Date.now() };
       return;
@@ -538,11 +694,19 @@ export class AudioEngine {
     if (has(SIGNATURES, name)) {
       const speaking = this.announce(name, opts?.round, now);
       this.signature(name, now, speaking ? strength * 0.39 : strength, pan);
-    } else if (has(IMPACTS, name)) {
-      this.impact(name, now, strength, pan);
+    } else if (name === "land") {
+      this.landing(now, strength, pan, opts);
+    } else if (has(IMPACTS, name) || name === "counter" || name === "super-hit" ||
+        name === "clash" || name === "throwtech") {
+      const layer = name === "counter" ? "counter" : name === "super-hit" ? "superHit" : name;
+      const cue = name === "super-hit" || name === "clash" || name === "counter" ? "heavy" :
+        name === "throwtech" ? "block" : name;
+      this.duckImpact(layer, now);
+      this.impact(cue, now, strength, pan, { ...opts, layer });
     } else if (has(SWEEPS, name)) {
-      this.sweep(name, now, strength, pan);
+      this.sweep(name, now, strength, pan, opts);
     } else if (name === "special" || name === "super") {
+      if (name === "super") this.duckImpact("super", now);
       this.energy(name === "super", now, strength, pan);
     }
   }
@@ -606,12 +770,12 @@ export class AudioEngine {
     }
   }
 
-  impact(name, time, strength, pan) {
+  impact(name, time, strength, pan, { layer, combo, armored, counter } = {}) {
     const bus = this.effectsBus;
     const { start, end, length, noise, gain } = IMPACTS[name];
     const block = name === "block";
     const heavy = name === "heavy" || name === "throw";
-    const pitch = 1 + 0.035 * Math.sin(time * 107);
+    const pitch = 0.98 + 0.065 * Math.sin(time * 107) + 0.016 * clamp(combo || 0, 0, 5);
     const choices = IMPACT_SAMPLES[name]?.filter(clip => this.samples.has(clip));
     if (choices?.length) {
       const cursor = (this.impactCursor.get(name) ?? 0) % choices.length;
@@ -629,23 +793,75 @@ export class AudioEngine {
     });
     if (block || heavy) {
       this.tone(bus, time + 0.014, length * 0.82, {
-        frequency: block ? 1140 : 93, to: block ? 900 : 46,
-        gain: (block ? 0.068 : 0.175) * strength, type: block ? "sine" : "triangle", pan,
+        frequency: block ? 1140 : 104, to: block ? 880 : 52,
+        gain: (block ? 0.067 : 0.15) * strength, type: block ? "sine" : "triangle", pan,
       });
     }
+    if (block || armored) {
+      this.noise(bus, time + 0.002, 0.061, {
+        frequency: armored ? 2240 : 2980, to: 1040, gain: (armored ? 0.116 : 0.088) * strength,
+        filter: "bandpass", q: 1.97, pan,
+      });
+    }
+    if (layer === "counter" || (counter && layer === "superHit")) {
+      // Thin two-note metallic accent after the transient; not another thump.
+      this.tone(bus, time + 0.015, 0.123, { frequency: 1730 * pitch, to: 1220, gain: 0.112 * strength, type: "sine", pan });
+      this.tone(bus, time + 0.052, 0.102, { frequency: 2120 * pitch, to: 1900, gain: 0.061 * strength, type: "sine", pan });
+    }
+    if (layer === "superHit" || layer === "clash") {
+      const superHit = layer === "superHit";
+      this.noise(bus, time + 0.011, superHit ? 0.265 : 0.106, {
+        frequency: superHit ? 1550 : 3700, to: superHit ? 580 : 1800, gain: 0.145 * strength,
+        filter: "bandpass", q: superHit ? 0.79 : 1.8, pan: pan * 0.75,
+      });
+      if (superHit) this.tone(bus, time + 0.01, 0.29, { frequency: 135, to: 46, gain: 0.16 * strength, type: "sine", pan });
+    }
+    // One quiet reflection changes per space, without a reverb CPU bill.
+    const reflection = this.scene === "arena2" ? 0.061 : this.scene === "arena0" ? 0.046 : 0.026;
+    if (heavy) this.noise(bus, time + reflection, 0.087, {
+      frequency: noise * 0.67, to: noise * 0.34, gain: 0.065 * strength,
+      filter: "bandpass", q: 0.49, pan: pan * 0.53,
+    });
   }
 
-  sweep(name, time, strength, pan) {
+  landing(time, strength, pan, { knockdown } = {}) {
+    const bus = this.effectsBus;
+    const profile = LAND[this.scene] || LAND.arena1;
+    const force = strength * (knockdown ? 1.24 : 1);
+    this.tone(bus, time, profile.tail, {
+      frequency: profile.thud, to: 51, gain: 0.113 * force, type: "sine", pan,
+    });
+    this.noise(bus, time + 0.005, profile.tail * 0.72, {
+      frequency: profile.grit, to: profile.grit * 0.52, gain: 0.125 * force,
+      filter: "bandpass", q: 0.75, pan,
+    });
+    this.noise(bus, time + 0.022, 0.057, {
+      frequency: profile.grit * 1.48, gain: 0.041 * force, filter: "highpass", pan: pan * 0.86,
+    });
+  }
+
+  sweep(name, time, strength, pan, { move } = {}) {
     const bus = this.effectsBus;
     const { start, end, length, gain, pitch, finish } = SWEEPS[name];
-    this.noise(bus, time, length, {
-      frequency: start, to: end, gain: gain * strength, filter: "bandpass", q: 0.86,
-      attack: length * 0.16, pan,
+    const broad = name === "swing" && /kick|heavy|sweep|upper/i.test(String(move || ""));
+    const speed = 1 + 0.047 * Math.cos(time * 173);
+    const span = length * (broad ? 1.27 : 1);
+    const color = speed * (broad ? 0.72 : 1);
+    this.noise(bus, time, span, {
+      frequency: start * color, to: end * color, gain: gain * strength, filter: "bandpass", q: 0.86,
+      attack: span * 0.16, pan,
     });
-    this.tone(bus, time + 0.004, length * 0.89, {
-      frequency: pitch, to: finish, gain: gain * strength * 0.54,
-      type: "triangle", cutoff: 1640, attack: 0.012, pan,
-    });
+    if (name === "swing" || name === "dash") {
+      this.noise(bus, time + 0.013, span * 0.51, {
+        frequency: (broad ? 610 : 1150) * color, gain: gain * strength * 0.55,
+        filter: "highpass", attack: 0.008, pan: pan * 0.80,
+      });
+    } else {
+      this.tone(bus, time + 0.004, span * 0.89, {
+        frequency: pitch, to: finish, gain: gain * strength * 0.54,
+        type: "triangle", cutoff: 1640, attack: 0.012, pan,
+      });
+    }
   }
 
   energy(superMove, time, strength, pan) {
@@ -664,13 +880,16 @@ export class AudioEngine {
       frequency: 420, to: 2390, gain: 0.22 * strength, filter: "bandpass",
       attack: spacing * 1.5, hold: spacing * 2.9, pan,
     });
-    this.impact(superMove ? "heavy" : "hit", burst, strength * 0.88, pan);
-    if (superMove) {
-      this.tone(bus, burst, 0.44, { frequency: 88, to: 34, gain: 0.25 * strength, type: "sine", pan });
-      this.noise(bus, burst + 0.025, 0.37, {
-        frequency: 2220, to: 960, gain: 0.25 * strength, filter: "bandpass", pan,
-      });
-    }
+    // Charge and release must sound different from a landed strike: this
+    // cue fires before contact, including a super that is guarded or misses.
+    this.tone(bus, burst, superMove ? 0.35 : 0.16, {
+      frequency: superMove ? 88 : 267, to: superMove ? 42 : 134,
+      gain: (superMove ? 0.168 : 0.061) * strength, type: "sine", attack: 0.016, pan,
+    });
+    this.noise(bus, burst + 0.014, superMove ? 0.27 : 0.11, {
+      frequency: superMove ? 2730 : 1750, to: superMove ? 790 : 560,
+      gain: (superMove ? 0.153 : 0.075) * strength, filter: "bandpass", attack: 0.013, pan,
+    });
   }
 
   tone(bus, time, length, options) {

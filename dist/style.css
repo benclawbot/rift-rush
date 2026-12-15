@@ -171,3 +171,132 @@ h3{font-size:clamp(1.3rem,3.4vh,2.4rem)}
 #guide-content a{color:#ff9250}
 @media(max-aspect-ratio:1/1){#utility{top:4vh;bottom:auto}}
 @media (min-aspect-ratio: 145/100){main[data-screen=home] #dusk{background:linear-gradient(0deg,#06050bbd,transparent 23%),radial-gradient(ellipse 28% 35% at 12% 74%,#06050b95,transparent 77%)}}
+
+/* Touch controls live beside or below the picture, never over the fighters,
+   health or super meters. Size the visible fight and dock from the same space. */
+@media (pointer:coarse) {
+  #game {
+    --fight-height:100vh;
+    --fight-side:max(8px,env(safe-area-inset-left),env(safe-area-inset-right));
+    --fight-top:max(8px,env(safe-area-inset-top));
+    --fight-bottom:max(8px,env(safe-area-inset-bottom));
+    --touch-gap:clamp(3px,1.12vw,7px);
+    --touch-size:clamp(44px,11.8vw,58px);
+    --stick-size:clamp(76px,25vw,122px);
+    --touch-height:max(var(--stick-size),calc(2 * var(--touch-size) + var(--touch-gap)));
+  }
+  #game:has(#battle:not([hidden])) {
+    background:radial-gradient(ellipse 90% 68% at 50% 53%,#22172a 0%,#120e1a 54%,#09070f 100%);
+  }
+  #touch:not([hidden]) {
+    inset:auto var(--fight-side) auto;
+    overflow:visible;
+  }
+  #stick,#taps {
+    bottom:50%;transform:translateY(50%);
+  }
+  #stick {
+    left:0;width:var(--stick-size);
+    background:#130f1c;border-color:#bca9cc99;
+  }
+  #taps {
+    right:0;width:calc(4 * var(--touch-size) + 3 * var(--touch-gap));
+    gap:var(--touch-gap);
+  }
+  #taps button {
+    flex:0 0 var(--touch-size);width:var(--touch-size);
+    border-color:#d4c9e0a8;background:#171020;
+    font-size:clamp(.69rem,2.6vw,1rem);
+  }
+  #taps button:focus-visible,#utility button:focus-visible {
+    outline-offset:1px;
+  }
+  #taps button[data-hit=super] {background:#8d3616;border-color:#ffb584b8}
+  #taps button.pressed {background:#c64c16;border-color:#fff;color:#fff}
+  #utility .pause {
+    width:44px;height:44px;justify-content:center;padding:0;
+  }
+  #utility .pause span {display:none}
+}
+
+@supports (height:100svh) {
+  @media (pointer:coarse) {#game{--fight-height:100svh}}
+}
+
+@media (pointer:coarse) and (orientation:portrait) {
+  #game {
+    --match-width:min(calc(100vw - 2 * var(--fight-side)),calc((var(--fight-height) - var(--fight-top) - var(--fight-bottom) - var(--touch-height) - 76px) / .5625));
+    --match-height:calc(var(--match-width) * .5625);
+    --match-top:clamp(calc(var(--fight-top) + 50px),calc((var(--fight-height) - var(--match-height) - var(--touch-height)) * .56),calc(var(--fight-height) - var(--match-height) - var(--touch-height) - var(--fight-bottom) - 17px));
+  }
+  #battle {
+    width:var(--match-width);height:var(--match-height);
+    inset:var(--match-top) 0 auto;
+  }
+  #touch:not([hidden]) {
+    top:calc(var(--match-top) + var(--match-height) + 14px);
+    height:var(--touch-height);
+  }
+  #utility {
+    top:calc(var(--match-top) - 48px);left:auto;right:var(--fight-side);
+    bottom:auto;transform:none;
+  }
+}
+
+/* Wider phones can keep nearly the full-height picture between thumb rails. */
+@media (pointer:coarse) and (orientation:landscape) and (min-width:741px) {
+  #game {
+    --touch-size:clamp(44px,calc(var(--fight-height) * .12),54px);
+    --touch-gap:clamp(3px,calc(var(--fight-height) * .01),7px);
+    --stick-size:min(96px,calc(var(--fight-height) * .24));
+    --end-rail:calc(2 * var(--touch-size) + var(--touch-gap));
+    --match-width:min(calc(100vw - 2 * (var(--fight-side) + 8px + var(--end-rail))),calc((var(--fight-height) - var(--fight-top) - var(--fight-bottom)) / .5625));
+  }
+  #battle {
+    width:var(--match-width);height:calc(var(--match-width) * .5625);
+    inset:var(--fight-top) 0 var(--fight-bottom);
+  }
+  #touch:not([hidden]) {
+    inset:var(--fight-top) var(--fight-side) var(--fight-bottom);
+  }
+  #stick,#taps {bottom:0;transform:none}
+  #taps {
+    width:var(--end-rail);
+    display:grid;grid-template-columns:repeat(2,var(--touch-size));
+  }
+  #taps button {font-size:clamp(.68rem,calc(var(--fight-height) * .029),.9rem)}
+  #utility {
+    top:var(--fight-top);left:var(--fight-side);
+    right:auto;bottom:auto;transform:none;
+  }
+}
+
+/* Short, less-wide displays get a low one-row dock rather than tiny buttons. */
+@media (pointer:coarse) and (orientation:landscape) and (max-width:740px) {
+  #game {
+    --touch-size:44px;--touch-gap:4px;--stick-size:64px;--touch-height:64px;
+    --match-width:min(calc(100vw - 2 * var(--fight-side)),calc((var(--fight-height) - var(--fight-top) - var(--fight-bottom) - var(--touch-height) - 8px) / .5625));
+  }
+  #battle {
+    width:var(--match-width);height:calc(var(--match-width) * .5625);
+    inset:var(--fight-top) 0 calc(var(--fight-bottom) + var(--touch-height) + 8px);
+  }
+  #touch:not([hidden]) {
+    inset:auto var(--fight-side) var(--fight-bottom);
+    height:var(--touch-height);
+  }
+  #taps {width:calc(7 * var(--touch-size) + 6 * var(--touch-gap));flex-wrap:nowrap}
+  #taps button {font-size:.66rem}
+  #utility {
+    top:auto;right:auto;left:calc(var(--fight-side) + var(--stick-size) + 8px);
+    bottom:calc(var(--fight-bottom) + (var(--touch-height) - 44px) / 2);
+    transform:none;
+  }
+}
+
+@media (pointer:coarse) and (orientation:landscape) and (max-width:482px) {
+  #game {
+    --touch-height:92px;
+  }
+  #taps {width:calc(4 * var(--touch-size) + 3 * var(--touch-gap));flex-wrap:wrap}
+}

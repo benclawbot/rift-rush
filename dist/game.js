@@ -1,10 +1,22 @@
 import {roster,stages,modes,actions,actionNames,keyNames,icon} from './catalog.js';
 import {Input} from './input.js';
-import {AudioEngine} from './audio.js';
+import {AudioEngine,combatCue} from './audio.js';
 import {Combat} from './combat.js';
 import {Arena} from './arena.js';
+import {TrainingLab,TrainingCombat} from './training.js';
 
 const $=s=>document.querySelector(s), game=$('#game'), screen=$('#screen'), footer=$('#footer'), utility=$('#utility');
+const practiceStyle=document.createElement('style');
+practiceStyle.textContent=`
+@media(pointer:coarse) and (orientation:landscape) and (min-width:741px){
+  #utility[data-practice-active]{flex-direction:column;align-items:flex-start;gap:.25rem}
+}
+@media(pointer:coarse) and (orientation:landscape) and (max-width:570px){
+  #utility[data-practice-active] [data-do="pause"]{display:none}
+}
+#utility [data-do="stop-practice"]{width:auto;min-height:44px;padding:0 .9em;font-weight:700}
+`;
+document.head.append(practiceStyle);
 const defaults={difficulty:1,music:5,effects:8,shake:!matchMedia('(prefers-reduced-motion: reduce)').matches,muted:false,swap:false};
 let prefs={...defaults};
 try {prefs={...prefs,...JSON.parse(localStorage.getItem('rift-options'))}}catch{}
@@ -27,12 +39,14 @@ const input=new Input({
 const names=['arcade','versus','training','options'];
 const difficulties=['Easy','Normal','Hard'];
 const dummyModes=['stand','guard','cpu'];
+const training=new TrainingLab();
+let pausePanel='main';
 let view='home',mode='arcade',cursor=0,choices=[],picked=[0,1],picking=0,stage=0,ladder=[],bout=0,
     combat=null,wins=[0,0],round=1,frame=0,finish=0,best=0,dummy=0,tab=0,returnTo='home',returnIndex=0,homeIndex=0;
 let lastTime=0,elapsed=0,noticeTimer;
 const padMode=()=>input.device==='pad' && !!input.pads.length;
 const swap=()=>mode==='versus' && prefs.swap;
-const actionLabel=i=>padMode()? input.padLabel(i,input.forPlayer(0,swap())||input.pads[0]):keyNames[0][i];
+const actionLabel=i=>input.device==='touch'?actionNames[i]:padMode()?input.padLabel(i,input.forPlayer(0,swap())||input.pads[0]):keyNames[0][i];
 const esc=s=>String(s).replace(/[&<>"']/g,k=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[k]));
 function notice(message){
   clearTimeout(noticeTimer);$('#notice').textContent=message;$('#notice').classList.add('on');
@@ -68,7 +82,11 @@ function buttons(){
   const tools=cmd('mute',prefs.muted?'Unmute (M)':'Mute (M)',prefs.muted?'muted':'sound')+(document.fullscreenEnabled?cmd('full',full?'Exit fullscreen (F)':'Fullscreen (F)',full?'exit':'full'):'');
   footer.hidden=view==='fight';
   footer.innerHTML='<div class="hints">'+left+'</div><div class="tools">'+(!['guide','mapping'].includes(view)?cmd('controls','Controls','pad','label'):'')+tools+'</div>';
-  utility.innerHTML=view==='fight'?cmd('pause','Pause','pause','pause'):'';
+  const practiceActive=view==='fight'&&mode==='training'&&training.mode!=='idle';
+  utility.toggleAttribute('data-practice-active',practiceActive);
+  const practiceAction=practiceActive
+    ? '<button data-do="stop-practice" class="util">'+(training.mode==='recording'?'Stop REC':'Stop loop')+'</button>':'';
+  utility.innerHTML=view==='fight'?cmd('pause','Pause','pause','pause')+practiceAction:'';
 }
 function active(n,sfx=true){
   if(!choices.length)return;
@@ -85,7 +103,7 @@ function active(n,sfx=true){
   }
 }
 function home(){
-  combat=null;setView('home',homeIndex);
+  combat=null;training.clear();setView('home',homeIndex);
   choices=names.map((name,i)=>()=>{homeIndex=i;if(name==='options')options();else{mode=name;dummy=0;pick(0)}});
   screen.innerHTML='<img class="logo" src="assets/logo.webp" alt="Rift Rush" draggable="false"><nav class="home-menu" aria-label="Main menu">'+names.map((name,i)=>'<button class="home-item" data-i="'+i+'">'+icon(name)+'<span>'+name+'</span></button>').join('')+'</nav>';
   active(cursor,false);
@@ -110,6 +128,7 @@ function pick(player){
 }
 function stageSelect(){
   setView('stage',stage);
+  if(picked.every(id=>Number.isInteger(id)&&roster[id]))void arena.prewarm?.(picked[0],picked[1],stage);
   choices=stages.map((s,i)=>()=>{stage=i;beginMatch()});
   screen.innerHTML='<section class="panel">'+head(modes[mode],'Choose stage')+'<div class="picks stages">'+
     stages.map((name,i)=>'<button class="pick stage" style="--accent:#ff641a" data-i="'+i+'"><span class="stage-bg" style="background-image:url(assets/arena'+i+'.webp)"></span><span class="name">'+name+'</span></button>').join('')+
@@ -192,7 +211,7 @@ function back(){
       else if(returnTo==='result')result(returnIndex);
       else home();
       break;
-    case 'pause':resume();break;
+    case 'pause':if(pausePanel==='training')pause(1);else resume();break;
     case 'result':home();break;
   }
 }
@@ -210,8 +229,9 @@ function nav(n,e){
   if(n==='full'){fullscreen();return}
   if(n==='controls'){openGuide();return}
   if(view==='fight'){
-    if(['pause','escape','start'].includes(n))pause();
-    else if(n==='reset'&&mode==='training')startRound();
+    if(n==='stop-practice'&&mode==='training'){stopPractice();buttons();}
+    else if(['pause','escape','start'].includes(n))pause();
+    else if(n==='reset'&&mode==='training'){training.stop();startRound();}
     return;
   }
   if(['escape','back'].includes(n))return back();
@@ -256,7 +276,9 @@ function beginMatch(){
 }
 function startRound(){
   frame=mode==='training'?38:-84;finish=0;
-  combat=new Combat({p1:picked[0],p2:picked[1],mode,difficulty:prefs.difficulty,onEvent:onCombat});
+  const Simulation=mode==='training'?TrainingCombat:Combat;
+  combat=new Simulation({p1:picked[0],p2:picked[1],mode,difficulty:prefs.difficulty,onEvent:onCombat});
+  if(mode==='training')training.resetHistory();
   combat.dummy=dummyModes[dummy];
   arena.reset(stage);
   setView('fight');
@@ -265,8 +287,8 @@ function startRound(){
 }
 function onCombat(e){
   arena.effect(e);
-  const name=({hit:e.damage>9||e.super?'heavy':'hit',throwtech:'block',clash:'heavy',timeout:'ko'})[e.type]||e.type;
-  audio.sfx(name,{pan:Math.max(-.85,Math.min(.85,e.x/640-1)),heavy:e.damage>10,combo:e.combo||0});
+  const cue=combatCue(e);
+  audio.sfx(cue.name,cue.options);
   if(e.owner===0 && e.combo)best=Math.max(best,e.combo);
   if((e.type==='hit'||e.type==='throw')&&prefs.shake){
     try{
@@ -279,7 +301,14 @@ function step(){
   frame++;arena.tick();const inputs=input.sample(swap(),mode!=='versus');
   if(frame<0)return;
   if(frame===0)audio.sfx('fight');
-  combat.step(inputs);
+  if(mode==='training'){
+    const was=training.mode;
+    combat.stepPractice(training,inputs[0]);
+    if(training.mode!==was){
+      buttons();
+      notice('Recording saved · eight seconds');
+    }
+  }else combat.step(inputs);
   if(combat.winner!==null){
     if(++finish===1 && combat.winner!==2)wins[combat.winner]++;
     if(finish>152){
@@ -290,16 +319,46 @@ function step(){
   }
 }
 function draw(){
-  arena.draw(combat,{frame,finish,wins,round,stage,bout,mode,shake:prefs.shake,dummy:dummyModes[dummy],labels:[4,5,6,7,10].map(actionLabel),best});
+  arena.draw(combat,{frame,finish,wins,round,stage,bout,mode,shake:prefs.shake,dummy:dummyModes[dummy],labels:[4,5,6,7,10].map(actionLabel),best,training:mode==='training'?training.snapshot(combat):null});
 }
 function pause(at=0){
   if(!combat)return;
   if(view==='fight')audio.sfx('pause');
+  pausePanel='main';
   setView('pause',at);
-  const opts=[['Resume',resume],['Controls & moves',openGuide]];
-  if(mode==='training')opts.push(['Dummy',d=>{dummy=(dummy+d+3)%3;combat.dummy=dummyModes[dummy];pause(cursor)},['Stand','Guard','CPU'][dummy]]);
-  opts.push([mode==='training'?'Reset positions':'Restart match',beginMatch],['Change fighters',()=>pick(0)],['Main menu',home]);
+  const opts=[['Resume',resume]];
+  if(mode==='training')opts.push(['Training controls',()=>trainingMenu()]);
+  opts.push(['Controls & moves',openGuide]);
+  opts.push([mode==='training'?'Reset positions':'Restart match',()=>{training.stop();beginMatch()}],
+    ['Change fighters',()=>{training.clear();pick(0)}],['Main menu',home]);
   rows(stages[stage],'Paused',opts,'',true);
+}
+function stopPractice(){
+  const recording=training.mode==='recording';
+  training.stop();
+  if(recording)notice(training.clip.length?'Dummy recording saved':'Stopped before any input was recorded');
+  else notice('Dummy loop stopped');
+}
+function trainingMenu(at=0){
+  pausePanel='training';
+  setView('pause',at);
+  const rec=training.mode==='recording',loop=training.mode==='loop';
+  rows('Training','Practice setup',[
+    ['Dummy behavior',d=>{dummy=(dummy+d+3)%3;combat.dummy=dummyModes[dummy];trainingMenu(cursor)},['Stand','Guard','CPU'][dummy]],
+    [rec?'Stop recording':'Record dummy',()=>{
+      if(rec){stopPractice();trainingMenu(cursor);return;}
+      training.record();startRound();
+      notice('Your controls move the dummy · stop to save');
+    }],
+    [loop?'Stop loop':'Play recording',()=>{
+      if(loop){stopPractice();trainingMenu(cursor);return;}
+      if(training.play()){resume();notice('Dummy replay loops until you stop it');}
+      else notice('Record the dummy first');
+    }],
+    ['Input & frame HUD',()=>{training.hud=!training.hud;draw();trainingMenu(cursor)},training.hud?'On':'Off'],
+    ['Back to pause',()=>pause(1)],
+  ],'<p class="note">'+(training.clip.length ? (training.clip.length/60).toFixed(1)+' s recorded. Replaying uses the current position.' :
+    'Record up to 8 seconds from reset positions using your normal controls.')+'</p>',true);
 }
 function resume(){setView('fight');elapsed=0;lastTime=performance.now()}
 function result(at=0){

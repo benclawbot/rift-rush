@@ -103,6 +103,49 @@ const MOVES = {
   },
 };
 
+// Character-specific normals: [startup, duration, reach, stun, drive speed?].
+const NORMAL_TUNING = [
+  {},
+  {punch:[7,19,150,19],kick:[9,25,195,26,2],heavy:[14,33,192,30],sweep:[12,30,205,20],uppercut:[11,31,154,39]},
+  {punch:[9,22,152,21],kick:[11,29,177,27,1.65],heavy:[16,38,207,35,2.9],sweep:[15,36,197,20],uppercut:[13,35,162,42]},
+  {punch:[6,17,146,17],kick:[9,23,177,23,2.3],heavy:[12,31,191,29,2.2],sweep:[11,29,182,20],uppercut:[10,29,156,38]},
+];
+const ACTIVE_FRAMES={punch:2,kick:3,heavy:3,sweep:3,uppercut:2,airPunch:2,airKick:3,airHeavy:3};
+const FIGHTER_MOVES=NORMAL_TUNING.map(tuning=>{
+  const result={};
+  for(const [name,active] of Object.entries(ACTIVE_FRAMES)){
+    const base=MOVES[name],hit=base.strikes[0];
+    const [frame,duration,reach,stun,driveSpeed]=tuning[name]||[hit.frame,base.duration,hit.reach,hit.stun];
+    result[name]={...base,duration,...(driveSpeed===undefined?{}:{drive:[base.drive[0],base.drive[1],driveSpeed]}),
+      strikes:[{...hit,frame,active,reach,stun}]};
+  }
+  return result;
+});
+export function getMoveData(id,name){
+  const config=FIGHTERS[id]||FIGHTERS[0], slot=name==='special'||name==='super'?config[name]:name;
+  return FIGHTER_MOVES[id]?.[slot]||MOVES[slot];
+}
+const CANCEL={
+  punch:{hit:['kick','heavy','uppercut','special','super'],block:['kick','special'],after:7},
+  kick:{hit:['heavy','uppercut','special','super'],block:['special'],after:8},
+  heavy:{hit:['special','super'],block:['special'],after:9},
+  sweep:{hit:[],block:[],after:0},
+  uppercut:{hit:['special','super','jump'],block:[],after:8},
+  airPunch:{hit:['airKick','airHeavy','special','super'],block:[],after:6},
+  airKick:{hit:['airHeavy','special','super'],block:[],after:6},
+  airHeavy:{hit:['super'],block:[],after:6},
+  special:{hit:['super'],block:[],after:10,finisher:true},
+};
+function cancelRoute(fighter,destination){
+  const a=fighter.action;
+  if(!a)return false;
+  const policy=CANCEL[a.name===fighter.config.special?'special':a.name];
+  if(!policy||(policy.finisher&&!a.resolvedAll))return false;
+  const last=a.move.strikes.at(-1), opened=policy.finisher?last.frame:(a.contactFrame??last.frame);
+  if(a.frame<opened||a.frame-opened>policy.after)return false;
+  return (a.connected&&policy.hit.includes(destination))||(a.blocked&&!a.connected&&policy.block.includes(destination));
+}
+
 const AI_LEVELS = [
   { delay: 18, jitter: 12, guard: 0.27, combo: 0.38, jump: 0.12, dash: 0.08 },
   { delay: 12, jitter: 8, guard: 0.53, combo: 0.72, jump: 0.19, dash: 0.14 },
@@ -256,7 +299,7 @@ export class Combat {
     fighter.guard = null;
     let movement = 0;
     if (!fighter.reaction) {
-      const canJump = !fighter.dash && (!fighter.action || (fighter.action.name === 'uppercut' && fighter.action.connected));
+      const canJump = !fighter.dash && (!fighter.action || (cancelRoute(fighter, 'jump')));
       if (fighter.grounded && fighter.jumpBuffer >= this.frame && canJump) {
         fighter.action = null;
         fighter.jumpBuffer = -Infinity;
@@ -319,18 +362,16 @@ export class Combat {
     if (!fighter.grounded && ['punch', 'kick', 'heavy'].includes(button)) {
       name = `air${button[0].toUpperCase()}${button.slice(1)}`;
     }
-    const move = MOVES[name];
-    const action = fighter.action;
-    const canCancel = action && action.move.rank > 0 && move.rank > action.move.rank &&
-      ((action.connected && (action.move.rank < 4 || action.resolvedAll)) ||
-        (action.blocked && action.move.rank < 4 && move.rank < 5));
+    const move=getMoveData(fighter.id,name);
+    const action=fighter.action;
+    const canCancel=cancelRoute(fighter,button==='special'||button==='super'?button:name);
     if (action && !canCancel) return;
     if (fighter.dash && (fighter.dash.back || fighter.dash.frame < 5)) return;
     if (!fighter.grounded && (!move.air || (fighter.airUsed && !canCancel))) return;
     if (button === 'super' && fighter.meter < 100) return;
     fighter.command = null;
     fighter.dash = null;
-    fighter.action = { name, move, frame: 0, facing: fighter.facing, connected: false, blocked: false, resolvedAll: false, armorSpent: false };
+    fighter.action = { name, move, frame: 0, facing: fighter.facing, connected: false, blocked: false, resolvedAll: false, spent: 0, contactFrame: null, armorSpent: false };
     if (!fighter.grounded) fighter.airUsed = true;
     if (button === 'special') {
       this.emit('special', owner, fighter.x, fighter.y + 124, { move: name, facing: fighter.facing });
@@ -399,21 +440,27 @@ export class Combat {
     for (const [owner, fighter] of this.fighters.entries()) {
       const action = fighter.action;
       if (!action) continue;
-      const hit = action.move.strikes.find((candidate) => candidate.frame === action.frame);
-      if (!hit) continue;
+      const strikeIndex=action.move.strikes.findIndex(candidate=>action.frame>=candidate.frame&&action.frame<candidate.frame+(candidate.active||1));
+      if(strikeIndex<0)continue;
+      const hit=action.move.strikes[strikeIndex];
+      if(strikeIndex===action.move.strikes.length-1&&action.frame>=hit.frame+(hit.active||1)-1)action.resolvedAll=true;
+      if(action.spent&(1<<strikeIndex))continue;
       const opponent = this.fighters[1 - owner];
-      if (hit === action.move.strikes.at(-1)) action.resolvedAll = true;
       if (action.move.projectile === action.frame) {
         this.spawnProjectile(owner, fighter, action, hit);
         continue;
       }
-      const reach = hit.reach + fighter.config.reach;
-      const y = Math.max(45, fighter.y + (hit.height[0] + hit.height[1]) / 2);
-      this.emit('swing', owner, fighter.x + reach * 0.63 * fighter.facing, y, { move: action.name, facing: fighter.facing });
-      if (Math.abs(opponent.x - fighter.x) > reach || (opponent.x - fighter.x) * fighter.facing < -22) continue;
-      if (!this.inHeight(opponent, fighter.y, hit)) continue;
-      const contact = this.prepareContact(owner, action, hit, fighter.x, y);
-      if (contact) contacts.push(contact);
+      const late=action.frame-hit.frame, reach=hit.reach+fighter.config.reach-late*4;
+      const y=Math.max(45,fighter.y+(hit.height[0]+hit.height[1])/2);
+      if(!late)this.emit('swing',owner,fighter.x+reach*.63*fighter.facing,y,{move:action.name,facing:fighter.facing,activeFrames:hit.active||1});
+      const delta=(opponent.x-fighter.x)*fighter.facing;
+      if(Math.abs(delta)>reach||delta < -22||!this.inHeight(opponent,fighter.y,hit))continue;
+      const contact=this.prepareContact(owner,action,hit,fighter.x,clamp(y,opponent.y+18,opponent.y+this.hurtHeight(opponent)));
+      if(contact){
+        action.spent|=1<<strikeIndex;
+        if(strikeIndex===action.move.strikes.length-1)action.resolvedAll=true;
+        contacts.push(contact);
+      }
     }
 
     this.clashProjectiles();
@@ -447,9 +494,12 @@ export class Combat {
     for (const contact of contacts) this.applyContact(contact);
   }
 
-  inHeight(opponent, y, hit) {
-    const crouched = opponent.pose === 'crouch' || opponent.guard === 'lowguard' || opponent.reaction?.pose === 'lowguard';
-    return y + hit.height[1] >= opponent.y + 18 && y + hit.height[0] <= opponent.y + (crouched ? 145 : 244);
+  hurtHeight(opponent){
+    const crouched=opponent.pose==='crouch'||opponent.guard==='lowguard'||opponent.reaction?.pose==='lowguard';
+    return crouched?145:244;
+  }
+  inHeight(opponent,y,hit){
+    return y+hit.height[1]>=opponent.y+18&&y+hit.height[0]<=opponent.y+this.hurtHeight(opponent);
   }
 
   spawnProjectile(owner, fighter, action, hit) {
@@ -505,6 +555,7 @@ export class Combat {
       target: 1 - owner, move: action.name, facing: pushDirection,
       projectile: projectile?.id, super: rank === 5,
     };
+    action.contactFrame=action.frame;
     if (blocked) {
       action.blocked = true;
       attacker.combo = 0;
@@ -629,16 +680,15 @@ export class Combat {
     const toward = opponent.x < fighter.x ? 'left' : 'right';
     const away = toward === 'left' ? 'right' : 'left';
     const action = fighter.action;
-    const canChain = action?.connected && action.move.rank < 5 &&
-      (action.move.rank < 4 || action.resolvedAll) && ai.decision !== action;
-    if (canChain) {
-      ai.decision = action;
-      if (distance < 245 && this.random() < tuning.combo) {
-        const rank = action.move.rank;
-        if (rank >= 3 && fighter.meter >= 100) ai.action = 'super';
-        else if (rank === 3) ai.action = 'special';
-        else if (rank === 2) ai.action = 'heavy';
-        else if (rank === 1) ai.action = 'kick';
+    if(action?.connected&&ai.decision!==action){
+      const candidates=fighter.grounded?['kick','heavy','special','super']:['airKick','airHeavy','special','super'];
+      const next=candidates.filter(name=>cancelRoute(fighter,name)&&(name!=='super'||fighter.meter>=100));
+      if(next.length){
+        ai.decision=action;
+        if(distance<245&&this.random()<tuning.combo){
+          const preferred=next[0],selected=next.includes('super')&&action.move.rank>=3?'super':preferred;
+          ai.action=selected==='airKick'?'kick':selected==='airHeavy'?'heavy':selected;
+        }
       }
     }
     if (fighter.reaction) {

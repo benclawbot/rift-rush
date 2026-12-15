@@ -57,7 +57,7 @@ function ink(shader) {
   `);
 }
 
-function sculpt(T,material,name,draw,accent,match) {
+function sculpt(T,material,name,draw,accent,match,recolor=c=>c) {
   const pos=[],colors=[],uv=[],idx=[],skinIdx=[];let active=idx;
   const p=new T.Vector3(),c=new T.Color();
   function add(x,y,z,s,u,v){
@@ -70,7 +70,7 @@ function sculpt(T,material,name,draw,accent,match) {
     }
   }
   function loft(color,rows,exponent=1,n=14) {
-    active=accent && color===match?skinIdx:idx;c.set(active===skinIdx?0xffffff:color);
+    active=accent && color===match?skinIdx:idx;c.set(active===skinIdx?0xffffff:recolor(color));
     const start=pos.length/3;
     const ends=[rows[0],rows[rows.length-1]];
     const cap=([y,, ,x=0,z=0,s=1])=>[y,.001,.001,x,z,s*.8];
@@ -87,7 +87,7 @@ function sculpt(T,material,name,draw,accent,match) {
   }
   // Swept, tapered 3D curve. Radius zero at either extremity closes the volume.
   function sweep(color,points,n=7,flat=1){
-    active=accent && color===match?skinIdx:idx;c.set(active===skinIdx?0xffffff:color);
+    active=accent && color===match?skinIdx:idx;c.set(active===skinIdx?0xffffff:recolor(color));
     const start=pos.length/3, axis=new T.Vector3(),u=new T.Vector3(),v=new T.Vector3();
     for(let j=0;j<points.length;j++) {
       const a=points[Math.max(0,j-1)],b=points[Math.min(points.length-1,j+1)];
@@ -338,9 +338,28 @@ function shoe(id,d,s,{loft,sweep,strap,plate}){
   if(v)sweep(d.bright,[[-12,5,12*s,1.6],[1,0,14*s,2.6],[11,-5,15*s,2.7],[27,-9,14*s,0]],6);
 }
 
-function stream(T,root,mat,id,k) {
+// Re-dye strong fabric/armor colors rather than changing skin tones or
+// swapping the fighter's identifiable design. Locks, metal and trim keep
+// independent hues and brightness. Generated only at mesh creation.
+function paletteVariant(T,id,d){
+  const tint=new T.Color(), memo=new Map(),hsl={};
+  const skin=new Set([d.skin,d.shadow,0xb77449,0xeaa475,0xc58051,0xdb916c,0x873828,0x562823,0xad174e]);
+  const hue=[.60,.07,.52,.77][id];
+  return c=>{
+    if(skin.has(c))return c;
+    if(memo.has(c))return memo.get(c);
+    tint.setHex(c).getHSL(hsl);
+    const {h,s,l}=hsl;
+    const hot=id===0?h<.115:id===1?h>.76:id===2?h>.06&&h<.2:h>.38&&h<.61;
+    if(!hot||s<.34||l<.045)return c;
+    tint.setHSL(hue,.66+.29*s,Math.min(.8,l*.92+.052));
+    const a=tint.getHex();memo.set(c,a);return a;
+  };
+}
+
+function stream(T,root,mat,id,k,recolor) {
   const geo=new T.BufferGeometry(),n=15, count=6,verts=new Float32Array(n*count*3),indices=[],colors=[],uv=[];
-  const co=new T.Color(id===0?0xff550d:0x23bfc6);
+  const co=new T.Color(recolor(id===0?0xff550d:0x23bfc6));
   for(let i=0;i<n;i++)for(let j=0;j<count;j++){
     const a=i*count+j, b=i*count+((j+1)%count);
     if(i<n-1)indices.push(a,b,a+count,b,b+count,a+count);
@@ -368,16 +387,130 @@ function stream(T,root,mat,id,k) {
   };
 }
 
-export function createFighterModel(T,id=0){
+// One batched deformation mesh for cuffs, elbows, knee cloth and shoulder
+// inserts. Quadratic axis bends inside the joint while outer folds fan out.
+// Rigid details are still rigid (glove plates, hard buckles, kneepads).
+function articulatedSeams(T,root,material,id,d,recolor){
+  const rings=7, radial=12, offsets=radial+1;
+  const geo=new T.BufferGeometry(),idx=[],colors=[],uv=[];
+  const shoulder=id===1||id===3?d.coat:d.skin;
+  const elbows=id===1||id===3?[d.coat,d.skin]:[d.skin,d.skin];
+  const specs=[
+    [elbows[0],elbows[1],12.5,11.8,13,14],
+    [elbows[0],elbows[1],12.5,11.8,13,14],
+    [d.pants,d.pants,17,15.3,16,17],
+    [d.pants,d.pants,17,15.3,16,17],
+    [shoulder,shoulder,18.4,16.8,15,15],
+    [shoulder,shoulder,18.4,16.8,15,15],
+  ];
+  const buf=new T.BufferAttribute(new Float32Array(specs.length*rings*offsets*3),3).setUsage(T.DynamicDrawUsage);
+  for(let k=0;k<specs.length;k++){
+    const hi=new T.Color(recolor(specs[k][0])),lo=new T.Color(recolor(specs[k][1])), c=new T.Color();
+    for(let i=0;i<rings;i++)for(let j=0;j<=radial;j++){
+      const u=i/(rings-1),angle=TAU*j/radial;
+      const c0=k*rings*offsets+i*offsets+j,b=c0+offsets;
+      if(i<rings-1&&j<radial)idx.push(c0,c0+1,b,b,c0+1,b+1);
+      c.copy(hi).lerp(lo,Math.max(0,Math.min(1,(u-.2)*1.65)));
+      const value=.93+.06*Math.cos(angle)+.023*Math.cos(angle*3+i);
+      colors.push(c.r*value,c.g*value,c.b*value);
+      uv.push(j/radial*2,u);
+    }
+  }
+  geo.setAttribute('position',buf);geo.setIndex(idx);
+  geo.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+  geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));
+  const mesh=new T.Mesh(geo,material);mesh.name='Flexing sleeve & joint envelopes';mesh.frustumCulled=false;
+  root.add(mesh);
+  const a=new T.Vector3(),b=new T.Vector3(),k0=new T.Vector3(),start=new T.Vector3(),end=new T.Vector3(),
+    forward=new T.Vector3(),across=new T.Vector3(),depth=new T.Vector3(),v=new T.Vector3(),p=new T.Vector3();
+  const front=new T.Vector3(0,0,1),up=new T.Vector3(0,1,0),left=new T.Vector3();
+  function bend(key,base,joint,tip,bulk){
+    const [,,radius,width,from,to]=specs[key];
+    k0.fromArray(joint);
+    a.copy(k0).sub(base.isVector3?base:left.fromArray(base)).normalize();
+    b.fromArray(tip).sub(k0).normalize();
+    start.copy(k0).addScaledVector(a,-from);
+    end.copy(k0).addScaledVector(b,to);
+    const flex=Math.max(0,1-a.dot(b));
+    for(let i=0;i<rings;i++){
+      const u=i/(rings-1),v0=1-u;
+      p.copy(start).multiplyScalar(v0*v0).addScaledVector(k0,2*u*v0).addScaledVector(end,u*u);
+      forward.copy(a).multiplyScalar(v0*from).addScaledVector(b,u*to).normalize();
+      if(forward.lengthSq()<1e-5)forward.copy(a.lengthSq()>.5?a:up);
+      across.crossVectors(front,forward);
+      if(across.lengthSq()<.045)across.crossVectors(up,forward);
+      across.normalize();depth.crossVectors(forward,across).normalize();
+      const flare=(1+(.04*flex-.03)*Math.sin(Math.PI*u))*bulk;
+      for(let j=0;j<=radial;j++){
+        const t=TAU*j/radial;
+        const wrinkle=key<2?.36:.75;
+        const edge=wrinkle*Math.sin(2.5*Math.PI*u+2*t)*Math.sin(Math.PI*u)*flex;
+        v.copy(p).addScaledVector(across,(radius*flare+edge)*Math.cos(t)).addScaledVector(depth,(width*flare+edge)*Math.sin(t));
+        buf.setXYZ(key*rings*offsets+i*offsets+j,v.x,v.y,v.z);
+      }
+    }
+  }
+  const clavicle=new T.Vector3();
+  return(p)=>{
+    const j=p.j;
+    for(let i=0;i<2;i++){
+      const a=i?p.farShoulder:p.nearShoulder,h=i?p.farHip:p.nearHip, elbow=j[i?3:5], knee=j[i?7:9];
+      const upperBulk=id===2?1.29:d.width;
+      bend(i,a,elbow,j[i?4:6],upperBulk);
+      bend(i+2,h,knee,j[i?8:10],d.width);
+      clavicle.fromArray(j[1]).lerp(left.fromArray(a),.43);
+      bend(i+4,clavicle,a,elbow,upperBulk);
+    }
+    buf.needsUpdate=true;geo.computeVertexNormals();
+  };
+}
+
+function handClosure(T,mesh){
+  // Deform the solid knuckles slightly in open-palm, hit and victory poses.
+  // The wrist and guard position remain the fixed gameplay anchors.
+  const g=mesh.geometry,attr=g.getAttribute('position'),rest=attr.array.slice();
+  attr.setUsage(T.DynamicDrawUsage);
+  let previous=-1;
+  return open=>{
+    open=Math.round(open*48)/48;
+    if(open===previous)return;
+    previous=open;
+    for(let i=0;i<attr.count;i++){
+      const x=rest[3*i],y=rest[3*i+1],z=rest[3*i+2];
+      const distal=Math.max(0,Math.min(1,(-y-14)/16));
+      const a=distal*open*.51,cy=y+15;
+      attr.setXYZ(i,x+Math.sign(x-1)*distal*open*.55,cy*Math.cos(a)-z*Math.sin(a)-15,cy*Math.sin(a)+z*Math.cos(a));
+    }
+    attr.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere();
+  };
+}
+
+export function createFighterModel(T,id=0,alt=false){
   const d=designs[id], form=figure[id], root=new T.Group(),w=d.width;
   root.name=d.name;
   const cloth=wornCloth(T);
+  const recolor=alt?paletteVariant(T,id,d):c=>c;
   const mat=new T.MeshStandardMaterial({map:cloth,vertexColors:true,roughness:.71,metalness:.055,side:T.DoubleSide});
   const mainTint=id===2?d.bright:d.coat;
   const accent=applySheetSurface(T,new T.MeshStandardMaterial({color:mainTint,vertexColors:true,roughness:id===2?.42:.61,metalness:id===2?.48:.12,side:T.DoubleSide}),id);
   mat.onBeforeCompile=accent.onBeforeCompile=ink;
+  if(alt){
+    accent.onBeforeCompile=shader=>{
+      ink(shader);
+      // Re-dye the reference swatch while preserving texture and worn detail.
+      const hue=new T.Color([0x8dacf9,0xe58427,0x50beca,0x8e78d5][id]);
+      shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',`
+        #include <map_fragment>
+        #ifdef USE_MAP
+          float dye = max(.015, dot(diffuseColor.rgb,vec3(.36,.5,.14)));
+          diffuseColor.rgb = min(vec3(1.),dye*(vec3(.25)+vec3(${hue.r.toFixed(5)},${hue.g.toFixed(5)},${hue.b.toFixed(5)})*2.));
+        #endif
+      `);
+    };
+    accent.customProgramCacheKey=()=>`Rift alternate cloth ${id}`;
+  }
   const add=(name,draw,parent=root,sheet=false)=>{
-    const part=sculpt(T,mat,name,draw,sheet?accent:null,mainTint);parent.add(part);return part;
+    const part=sculpt(T,mat,name,draw,sheet?accent:null,mainTint,recolor);parent.add(part);return part;
   };
   const torso=add('Jacket',fn=>jacket(id,d,fn),root,true);
   const hips=add('Pelvis',({loft})=>loft(d.pants,[[20,21,28],[10,25,34],[0,26,37],[-14,23,33],[-22,18,24],[-25,10,13]],.8));
@@ -392,13 +525,15 @@ export function createFighterModel(T,id=0){
     },head);
     lock.position.set(-20,20,0);locks.push(lock);
   }
-  const trails=id===0||id===3?[0,1].map(k=>stream(T,root,mat,id,k)):[];
+  const trails=id===0||id===3?[0,1].map(k=>stream(T,root,mat,id,k,recolor)):[];
+  const flexSeams=articulatedSeams(T,root,mat,id,d,recolor);
   const sides=[1,-1].map(s=>{
     const label=s===1?'Near ':'Far ';
+    const fist=add(label+'hand',fn=>glove(id,d,fn));
     return {
       arm:add(label+'upper arm',fn=>arm(id,d,true,fn),root,id===1||id===3),
       fore:add(label+'forearm',fn=>arm(id,d,false,fn)),
-      fist:add(label+'hand',fn=>glove(id,d,fn)),
+      fist,close:handClosure(T,fist),
       thigh:add(label+'thigh',fn=>cargo(id,d,s,fn)),
       calf:add(label+'shin',fn=>greave(id,d,s,fn)),
       boot:add(label+'shoe',fn=>shoe(id,d,s,fn)),
@@ -412,38 +547,55 @@ export function createFighterModel(T,id=0){
     if(yaw)o.quaternion.multiply(q.setFromAxisAngle(axis,yaw));
     o.scale.set(radius,Math.max(.26,h/len),radius);
   }
-  const fallback={};
+  const fallback={},wristHinge=new T.Vector3(0,0,1);
+  const secondary={t:NaN,tilt:0,rate:0,yaw:0,yawRate:0};
   function update(p,time=0,f=fallback){
+    const dt=Math.min(1/24,Math.max(0,time-secondary.t)),load=Math.max(0,p.drive||0),shock=p.recoil||0;
+    const velocity=(f.vx||0)*(f.facing||1),targetTilt=Math.max(-.6,Math.min(.6,-velocity*.067))-.21*load+.27*shock;
+    const targetYaw=(p.torsoYaw-1.13)*.68;
+    if(!Number.isFinite(dt)||time-secondary.t>.16||secondary.t>time){
+      secondary.rate=secondary.yawRate=0;secondary.tilt=targetTilt;secondary.yaw=targetYaw;
+    }else{
+      secondary.rate+=((targetTilt-secondary.tilt)*99-secondary.rate*15)*dt;
+      secondary.yawRate+=((targetYaw-secondary.yaw)*72-secondary.yawRate*13)*dt;
+      secondary.tilt+=secondary.rate*dt;secondary.yaw+=secondary.yawRate*dt;
+    }
+    secondary.t=time;
     const j=p.j,[H,C,N]=j;
     const lean=Math.atan2(C[0]-H[0],C[1]-H[1]);
     bone(torso,C,H,96,w,p.torsoYaw-Math.PI*.5);
     hips.position.fromArray(H);hips.rotation.set(0,p.hipYaw-Math.PI*.5,-lean*.63,'ZYX');hips.scale.set(w,1,w);
     bone(neck,N,C,39,w);
     head.position.fromArray(N);head.position.y+=id===2?7:3;
-    head.rotation.set(0,(p.headYaw-Math.PI*.5)*.63-(id===3?.33:id===2?.18:.13), -lean*(f.pose==='down'?.95:.31)-.048,'ZYX');
+    head.rotation.set(0,(p.headYaw-Math.PI*.5)*.63-(id===3?.33:id===2?.18:.13), -lean*(f.pose==='down'?.95:.31)-.048+shock*.11,'ZYX');
     head.scale.fromArray(form.head);
+    flexSeams(p);
     for(let i=0;i<2;i++){
       const o=sides[i],elbow=j[i?3:5],wrist=j[i?4:6],knee=j[i?7:9],ankle=j[i?8:10];
       const foot=i?p.farFoot:p.nearFoot;
       const r=id===2?1.29:w;
       bone(o.arm,i?p.farShoulder:p.nearShoulder,elbow,65,r);
       bone(o.fore,elbow,wrist,64,r*form.fore);
-      o.fist.position.fromArray(wrist);o.fist.quaternion.copy(o.fore.quaternion);o.fist.scale.setScalar(r*form.hand);
+      o.fist.position.fromArray(wrist);o.fist.quaternion.copy(o.fore.quaternion);
+      const wristTurn=(i?-1:1)*((id===1?.2:.11)+.21*load+.16*shock);
+      o.fist.quaternion.multiply(q.setFromAxisAngle(axis,wristTurn)).multiply(q.setFromAxisAngle(wristHinge,-.09*load+.16*shock));
+      o.fist.scale.setScalar(r*form.hand);
+      o.close(f.pose==='throw'?.5+.37*load:f.pose==='down'?.76:f.pose==='win'?.1:.47*shock);
       bone(o.thigh,i?p.farHip:p.nearHip,knee,73,w,foot.yaw*.45);
       bone(o.calf,knee,ankle,74,w*form.lowerLeg,foot.yaw*.76);
       o.boot.position.fromArray(ankle);
       o.boot.rotation.set(0,foot.yaw,foot.pitch,'YXZ');o.boot.scale.set(w*form.toe,1,w*form.heel);
     }
     for(let i=0;i<locks.length;i++){
-      locks[i].rotation.z=.17*Math.sin(time*4+i*.59)+.12*Math.sin(time*5.2+i*.3)-Math.min(.8,Math.abs(f.vx||0)*.06);
-      locks[i].rotation.x=.23*Math.cos(time*3+i*.47);
+      locks[i].rotation.z=secondary.tilt*(.85+i*.045)+.055*Math.sin(time*5+i*.73);
+      locks[i].rotation.x=secondary.yaw+.07*Math.cos(time*3+i*.45);
     }
     if(trails.length){
       const chains=sampleScarf(id,f,p.t??(f.pose==='down'?Math.min(1,(f.poseFrames||0)/28):0),time);
       for(let i=0;i<2;i++)trails[i](chains[i],C,H,time);
     }
   }
-  return {root,update,dispose(){root.traverse(o=>o.geometry?.dispose());mat.dispose();cloth.dispose();accent.dispose();}};
+  return {root,plants:{},update,dispose(){root.traverse(o=>o.geometry?.dispose());mat.dispose();cloth.dispose();accent.dispose();}};
 }
 
 

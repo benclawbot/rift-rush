@@ -67,6 +67,21 @@ export function fightFrame3D(a,b){
   return {scale,x,y:floor-ground*scale};
 }
 
+// Bracket the match with a modest camera move; live inputs use the base
+// framing. Reuse its margins so a two-player corner KO never loses a fighter.
+export function presentationFrame(frame,fighters,state,reduced=false){
+  if(reduced||state.mode==='training')return frame;
+  const intro=state.frame<0?smooth(-state.frame/52):0;
+  const ending=state.finish>0?smooth(state.finish/16)*(1-smooth((state.finish-43)/36)):0;
+  if(!intro&&!ending)return frame;
+  const [a,b]=fighters,sep=Math.abs(a.x-b.x),apex=Math.max(0,a.y,b.y);
+  const floor=ground*frame.scale+frame.y;
+  const scale=Math.min(frame.scale*(1+.055*intro+.065*ending),1068/Math.max(1,sep),(floor-116)/(408+apex));
+  const anchor=ending&&state.winner<2?fighters[state.winner].x:(a.x+b.x)*.5;
+  const ideal=frame.x+(frame.scale-scale)*anchor;
+  return {scale,x:Math.max(106-Math.min(a.x,b.x)*scale,Math.min(1174-Math.max(a.x,b.x)*scale,ideal)),y:floor-ground*scale};
+}
+
 // Only body-local offsets change with the taller rig. Projectiles retain their
 // launch altitude even after their owner lands, and ground dust stays at zero.
 const projectileLift=renderHeight(126)-126;
@@ -115,6 +130,10 @@ export class Arena {
     }
     this.reset(0);
   }
+  prewarm(p1,p2,stage){
+    if(![p1,p2,stage].every(Number.isInteger))return;
+    Promise.resolve(this.threeReady).then(()=>this.three?.prewarm(p1,p2,stage)).catch(()=>{});
+  }
   reset(stage){
     if(this.stage!==stage)this.plates=null;
     this.stage=stage;this.fighters=null;this.shots=[];this.combos=[null,null];this.sparks=[];
@@ -154,10 +173,10 @@ export class Arena {
       const heavy=e.super||e.damage>=10||e.type==='throw';
       const feel=contactStyle(e.type,heavy,this.reduce?.matches);
       const {guard}=feel;
-      const color=guard?'#8fe6ff':heavy?col:'#ffac53';
+      const color=guard?'#8fe6ff':e.counter?'#ffd566':e.armored?'#ad96fa':heavy?col:'#ffac53';
       if(!guard && e.target!=null)this.flinch[e.target]=5;
       if(!guard && e.combo && (e.combo>1||e.counter||e.armored))this.combos[owner]={count:e.combo,age:0,counter:e.counter,armor:e.armored};
-      this.shots.push({type:'burst',x,y,age:0,...feel,direction,heavy,color});
+      this.shots.push({type:'burst',x,y,age:0,...feel,direction,heavy,color,target:e.target,owner,contact:e.type,counter:e.counter,variant:e.fighterId??0});
       for(let j=0;j<feel.count;j++){
         const a=(Math.random()-.52)*2.1,v=3+Math.random()*(heavy?18:12);
         this.sparks.push({x,y,age:0,life:7+Math.random()*13,vx:direction*Math.cos(a)*v,vy:Math.sin(a)*v-2,color:j%3?color:'#fff8d7'});
@@ -186,6 +205,7 @@ export class Arena {
       c.beginPath();
       for(const [x0,y0,d,z] of this.weather){
         if((d>.69)!==near)continue;
+        if(this.three&&!this.three.failed&&near&&d>.91)continue;
         const y=mod(y0+t*(near?15+z*12:5+z*8),780)-35;
         const x=mod(x0-t*(2+d*3)+drift*(near?1.45:.32),1340)-22;
         c.moveTo(x,y);c.lineTo(x-3-d*(near?7:2),y+(near?15:8)+z*17);
@@ -201,9 +221,9 @@ export class Arena {
     const c=this.c, t=this.clock, bg=this.bg[this.stage],fighters=battle.fighters;
     c.fillStyle='#211431';c.fillRect(0,0,1280,720);
     this.fighters=fighters;
-    const frame=fightFrame3D(...fighters);
-    const midpoint=(fighters[0].x+fighters[1].x)/2;
     const reduced=this.reduce?.matches??false;
+    const frame=presentationFrame(fightFrame3D(...fighters),fighters,{...state,winner:battle.winner},reduced);
+    const midpoint=(fighters[0].x+fighters[1].x)/2;
     const {tick,strength,direction}=this.jolt;
     const shift=state.shake?contactCamera(t-tick,strength,direction,reduced):[0,0];
     c.save();c.translate(...shift);
@@ -211,30 +231,33 @@ export class Arena {
     if(ready(bg)){
       if(!reduced&&!this.plates)this.plates=cutStage(bg,this.stage);
       drawDepthPlates(c,bg,reduced?null:this.plates,depth);
-      if(!reduced)drawStageLights(c,this.stage,depth,t);
+      if(!reduced)drawStageLights(c,this.stage,depth,t,{floor:!this.three||this.three.failed});
     }
     c.fillStyle=gradient(c,0,20,0,610,'#09061735','#08061768');c.fillRect(-25,-25,1330,780);
     c.fillStyle=gradient(c,0,550,0,723,'#04041100','#050311a8');c.fillRect(-20,550,1320,196);
     if(!reduced)this.atmosphere(c,depth);
     c.translate(frame.x,frame.y);c.scale(frame.scale,frame.scale);
-    if(this.superFx){
+    const superVeil=()=>{
+      if(!this.superFx||reduced)return;
       const s=this.superFx,v=Math.min(1,(34-s.age)/20);
-      c.save();c.globalAlpha=v*.56;c.fillStyle='#060316ae';c.fillRect(-180,-140,1640,1000);
+      c.save();c.globalAlpha=v*.29;c.fillStyle='#060316ae';c.fillRect(-180,-140,1640,1000);
       c.translate(s.x,ground-s.y);c.rotate(-t*.008);
       for(let i=0;i<18;i++){
         c.rotate(TAU/18);poly(c,[85+(i*41)%210,0,1450,-(i%4)*22-8,1420,12],s.col+'55');
       }
       glow(c,0,0,274,s.col+'cf');c.restore();
-    }
+    };
     const motions=fighters.map(f=>sampleMotion(f,t/60));
     let rendered3D=false;
     if(this.three){
       try{
-        const threeCanvas=this.three.render(fighters,motions,this.stage,t/60,ground);
+        const burst=this.shots.findLast(p=>p.type==='burst'&&p.age<7);
+        const hit=burst&&{x:burst.x,y:burst.y,color:burst.color,target:burst.target,owner:burst.owner,kind:burst.contact,energy:(1-burst.age/7)**2*(burst.heavy?1:burst.guard?.36:.55)};
+        const threeCanvas=this.three.render(fighters,motions,this.stage,t/60,ground,frame,hit);
         if(threeCanvas){
-          const layerWidth=this.three.paddedWidth||1280;
-          const layerHeight=this.three.paddedHeight||720;
-          c.drawImage(threeCanvas,(1280-layerWidth)/2,(720-layerHeight)/2,layerWidth,layerHeight);
+          const layerWidth=this.three.paddedWidth,layerHeight=this.three.paddedHeight;
+          c.drawImage(threeCanvas,((1280-layerWidth)/2-frame.x)/frame.scale,
+            ((720-layerHeight)/2-frame.y)/frame.scale,layerWidth/frame.scale,layerHeight/frame.scale);
           rendered3D=true;
         }
         this.canvas.dataset.renderer=rendered3D?'webgl3d':'canvas-fallback';
@@ -244,6 +267,7 @@ export class Arena {
         this.canvas.dataset.renderer='canvas-fallback';
       }
     }
+    superVeil();
     if(rendered3D){
       for(let i=0;i<fighters.length;i++){
         const f=fighters[i];
@@ -320,10 +344,11 @@ export class Arena {
         const r=p.reach*(.30+Math.sqrt(a));
         c.globalAlpha=(1-a)**2*(p.heavy?.62:.41);
         glow(c,0,0,r*1.35,p.color);
-        c.scale(p.direction,1);c.rotate(.22);
+        c.scale(p.direction,1);c.rotate(p.guard?0:[-.33,.37,-.58,.86][p.variant]);
         c.strokeStyle=p.guard?'#c6faff':'#fff0ba';
         c.lineWidth=(p.heavy?5:3)*(1-a)+.5;
-        c.beginPath();c.ellipse(r*.14,0,r*.84,r*.51,0,-1.16,1.16);c.stroke();
+        c.beginPath();c.ellipse(r*.14,0,r*.84,r*(p.guard?.73:.42),0,-1.16,1.16);c.stroke();
+        if(p.counter){c.beginPath();c.moveTo(-r*.6,0);c.lineTo(r,0);c.moveTo(0,-r*.47);c.lineTo(0,r*.47);c.stroke();}
         ellipse(c,3,0,r*.23,r*.15,'#fff4de');
       }
       c.restore();
@@ -351,9 +376,10 @@ export class Arena {
       const align=i?'right':'left',inv=x=>i?1280-x:x;
       const tag=i?(state.mode==='versus'?'P2':'CPU'):'P1';
       c.save();if(i){c.translate(1280,0);c.scale(-1,1)}
+      c.save();c.translate(2,2);c.scale(.86,.86);
       poly(c,[26,20,135,20,113,119,12,119],a);
       c.save();c.beginPath();c.moveTo(29,24);c.lineTo(130,24);c.lineTo(110,115);c.lineTo(17,115);c.clip();
-      portrait(c,this.portraits,id,16,17,116,112,true);c.restore();
+      portrait(c,this.portraits,id,16,17,116,112,true);c.restore();c.restore();
       drawGauge(c,this.gauges[i],f.hp,this.clock,i,this.reduce?.matches);
       if(!practice)for(let j=0;j<2;j++){
         const l=538-j*30;
@@ -371,16 +397,27 @@ export class Arena {
       if(combo){
         c.save();c.globalAlpha=Math.min(1,(64-combo.age)/16);
         const str=combo.count>1?combo.count+' HITS':combo.armor?'ARMOR':'COUNTER';
-        text(c,str,inv(58),187,combo.age<5?68:59,a,align,8);
-        if(combo.counter&&combo.count>1)text(c,'COUNTER',inv(59),233,28,'white',align,4);
+        text(c,str,inv(39),154,combo.age<5?52:45,a,align,6);
+        if(combo.counter&&combo.count>1)text(c,'COUNTER',inv(40),183,23,'white',align,4);
         c.restore();
       }
     }
-    poly(c,[571,19,709,19,688,90,640,118,592,90],'#0c0914ed');
-    poly(c,[590,84,640,109,690,84,684,96,640,119,596,96],'#ff571a');
-    text(c,practice?'∞':String(battle.time).padStart(2,'0'),640,54,practice?64:72,battle.time<=10?'#ff4638':'#fff','center',0,practice);
+    poly(c,[587,20,693,20,678,81,640,101,602,81],'#0c0914ed');
+    poly(c,[601,77,640,94,679,77,674,85,640,102,606,85],'#ff571a');
+    text(c,practice?'∞':String(battle.time).padStart(2,'0'),640,48,practice?54:59,battle.time<=10?'#ff4638':'#fff','center',0,practice);
     if(practice){
       text(c,'TRAINING    /    '+state.dummy.toUpperCase()+'    /    BEST '+state.best+'    /    DAMAGE '+this.trainingDamage,640,148,20,'#fff','center',5,true);
+      if(state.training){
+        const tr=state.training, phase=tr.hud===false?null:tr.timing, list=tr.hud===false?[]:(tr.history?.slice(0,4)||[]);
+        const status=tr.mode==='recording'?(tr.countdown>0?'RECORD IN '+Math.ceil(tr.countdown/60):'RECORDING · '+tr.clipFrames+'f'):tr.mode==='loop'?'DUMMY LOOP · '+tr.clipFrames+'f':'';
+        const timing=phase?.name?phase.name.toUpperCase()+'  ·  '+phase.phase.toUpperCase()+' '+phase.frame+'/'+phase.duration:'';
+        if(status||timing||list.length){
+          c.fillStyle='#080714d7';c.fillRect(23,166,304,54+list.length*22);
+          if(timing)text(c,timing,33,181,17,'#fff','left',3,true);
+          if(status)text(c,status,33,204,16,'#ffbf5c','left',3,true);
+          for(let i=0;i<list.length;i++)text(c,(list[i].keys.join(' + ')||'NEUTRAL')+'  ·  '+list[i].frames+'f',33,225+22*i,16,'#b4ddff','left',3,true);
+        }
+      }
       const pieces=state.labels.map(label=>label.toUpperCase());
       c.font='700 23px Barlow, sans-serif';
       const widths=pieces.map(k=>c.measureText(k).width+16);

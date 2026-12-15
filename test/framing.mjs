@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {fightFrame, fightFrame3D, effectHeight} from '../dist/arena.js';
+import {fightFrame, fightFrame3D, presentationFrame, effectHeight} from '../dist/arena.js';
 import {renderHeight} from '../dist/fighter-proportions.js';
 import {Combat} from '../dist/combat.js';
 
@@ -50,4 +50,14 @@ test('3D zoom makes both fighters larger during normal play and keeps jump and e
     assert.ok(left*f.scale+f.x>=105.99 && right*f.scale+f.x<=1174.01);
     assert.ok((607-y-408)*f.scale+f.y>=115.99 && 607*f.scale+f.y<=648.01);
   }
+});
+
+test('intro and KO shots are safe, and never move the camera during normal play or reduced motion',()=>{
+  const middle=[{x:390,y:0},{x:870,y:0}], corners=[{x:86,y:0},{x:1194,y:0}];
+  const base=fightFrame3D(...middle);
+  assert.equal(presentationFrame(base,middle,{mode:'versus',frame:200,finish:0}),base);
+  assert.equal(presentationFrame(base,middle,{mode:'versus',frame:-80},true),base);
+  assert.ok(presentationFrame(base,middle,{mode:'versus',frame:-80}).scale>base.scale);
+  const f=presentationFrame(fightFrame3D(...corners),corners,{mode:'versus',frame:155,finish:26,winner:1});
+  assert.ok(corners[0].x*f.scale+f.x>=105.99&&corners[1].x*f.scale+f.x<=1174.01);
 });

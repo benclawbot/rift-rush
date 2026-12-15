@@ -298,3 +298,51 @@ test('hard CPUs consistently beat easy CPUs across all fighter pairings', () => 
   }
   assert.ok(hardWins >= 24, `Hard won ${hardWins} of 32 bouts`);
 });
+
+test('fighters have distinct normal attack timing, reach and recovery',()=>{
+  for(const name of ['punch','kick','heavy']){
+    const data=[0,1,2,3].map(p1=>{
+      const {combat,one}=match({p1});
+      tick(combat,1,{[name]:true});
+      const {move}=one.action,hit=move.strikes[0];
+      assert.ok(hit.active>=2&&hit.frame+hit.active<move.duration);
+      return [hit.frame,hit.reach+one.config.reach,move.duration].join('/');
+    });
+    assert.equal(new Set(data).size,4,name);
+  }
+});
+
+test('late active contact emits one hit and one swing',()=>{
+  const state=match();const {combat,one,two,events}=state;
+  close(state,180);tick(combat,1,{punch:true});
+  until(combat,()=>events.some(e=>e.type==='swing'));
+  assert.equal(hit(events),undefined);
+  assert.equal(events.find(e=>e.type==='swing').activeFrames,2);
+  two.x=one.x+147;tick(combat,1);
+  assert.equal(one.action.frame,9);
+  assert.equal(hit(events)?.move,'punch');
+  tick(combat,40);
+  assert.equal(events.filter(e=>e.type==='hit').length,1);
+  assert.equal(events.filter(e=>e.type==='swing').length,1);
+});
+
+test('block cancels follow authored routes, not rank; whiffs do not grant hit routes',()=>{
+  for(const [gap,defense,button,expected] of [
+    [106,{guard:true},'heavy','punch'],[106,{guard:true},'kick','kick'],
+    [106,{guard:true},'super','punch'],[210,{},'special','punch'],
+  ]){
+    const state=match();const {combat,one,events}=state;
+    one.meter=100;close(state,gap);tick(combat,1,{punch:true},defense);
+    until(combat,()=>events.some(e=>e.type==='swing'),30,{},defense);
+    tick(combat,1,{[button]:true},defense);tick(combat,4,{},defense);
+    assert.equal(one.action.name,expected);
+  }
+});
+
+test('a late queued normal starts after recovery, not as an expired cancel',()=>{
+  const state=match();const {combat,one,events}=state;close(state);
+  tick(combat,1,{punch:true});until(combat,()=>hit(events));
+  until(combat,()=>one.action?.frame===16);
+  tick(combat,1,{heavy:true});assert.equal(one.action.name,'punch');
+  until(combat,()=>one.action?.name==='heavy');assert.equal(one.action.frame,0);
+});

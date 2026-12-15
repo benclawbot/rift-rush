@@ -17,8 +17,8 @@ const styles=[
 const neutral=[
   [[-7,166],[8,269],[18,301],[40,218],[62,268],[-39,203],[23,255],[-34,95],[-49,17],[51,99],[47,17]], // Kai
   [[-4,174],[2,267],[12,299],[37,230],[61,282],[-38,211],[25,249],[-36,95],[-46,17],[48,102],[47,17]], // Vesper
-  [[-11,171],[0,279],[15,309],[47,230],[77,290],[-48,216],[16,251],[-45,94],[-64,17],[55,98],[56,17]], // Onyx
-  [[-16,157],[15,258],[28,293],[40,215],[70,249],[-37,201],[14,245],[-44,91],[-55,17],[50,92],[53,17]], // Rei
+  [[-11,171],[0,279],[15,309],[47,226],[77,278],[-48,213],[16,242],[-45,94],[-64,17],[55,98],[56,17]], // Onyx
+  [[-16,157],[15,258],[28,293],[40,211],[70,239],[-37,196],[14,235],[-44,91],[-55,17],[50,92],[53,17]], // Rei
 ];
 // Keyed frames retain exact hand and foot positions. The interior spine
 // and joints carry enough of each character's height correction that the
@@ -28,6 +28,12 @@ const interiorLift=[
   [12,6,6,4,0,4,0,8,0,8,0],
   [16,20,23,10,0,10,0,10,0,10,0],
   [10,5,6,4,0,4,0,7,0,7,0],
+];
+const reach=[
+  {arm:[73,70],leg:[84,80],socket:21},
+  {arm:[69,67],leg:[86,83],socket:25},
+  {arm:[76,72],leg:[93,88],socket:18},
+  {arm:[71,68],leg:[85,82],socket:25},
 ];
 const frequency=[.92,1.20,.67,.79], amplitude=[5.8,5.0,3.8,6.4];
 const clamp=(x,lo,hi)=>Math.max(lo,Math.min(hi,x));
@@ -55,17 +61,70 @@ function sideAnchor(joint,rad,yaw,side,drop=0) {
   return [joint[0]-side*Math.cos(yaw)*rad,joint[1]-drop,joint[2]+side*Math.sin(yaw)*rad];
 }
 
-// Preserve the key's bend side. Only the overlong segments yield toward the
-// authored endpoint; near-zero segments get a stable depth offset rather
-// than flipping the elbow through the torso.
-function fitBend(root,joint,tip,upper,lower,poleZ) {
-  for(let step=0;step<2;step++) {
-    const u=[joint[0]-root[0],joint[1]-root[1],joint[2]-root[2]];
-    const l=[joint[0]-tip[0],joint[1]-tip[1],joint[2]-tip[2]];
-    const a=Math.hypot(...u), b=Math.hypot(...l);
-    const pu=Math.max(0,a-upper)/(a||1)*.58, pl=Math.max(0,b-lower)/(b||1)*.58;
-    for(let k=0;k<3;k++)joint[k]-=u[k]*pu+l[k]*pl;
-    joint[2]+=poleZ*ease((24-Math.min(a,b))/24);
+// Analytic two-bone solve in the plane of the authored bend plus a subtle
+// anatomical bias. Exactly retain the tip. Only genuinely unreachable keys
+// translate the socket, then use a small distributed presentation stretch.
+function solveLimb(root,joint,tip,lengths,pole,socket=0) {
+  let x=tip[0]-root[0],y=tip[1]-root[1],z=tip[2]-root[2];
+  let d=Math.hypot(x,y,z);
+  if(d<1e-5){joint[0]=root[0]+pole[0]*lengths[0];joint[1]=root[1]+pole[1]*lengths[0];joint[2]=root[2]+pole[2]*lengths[0];return;}
+  x/=d;y/=d;z/=d;
+  let [a,b]=lengths;
+  const shift=clamp(d-(a+b)*.985,0,socket);
+  root[0]+=x*shift;root[1]+=y*shift;root[2]+=z*shift;d-=shift;
+  if(d>a+b-.1){const f=(d+.1)/(a+b);a*=f;b*=f;}
+  if(d<=Math.abs(a-b)+.1){a=(a+b)/2;b=a;}
+  const u=joint[0]-root[0],v=joint[1]-root[1],w=joint[2]-root[2];
+  const q=u*x+v*y+w*z,r=pole[0]*x+pole[1]*y+pole[2]*z;
+  let bx=u-q*x+(pole[0]-r*x)*15,by=v-q*y+(pole[1]-r*y)*15,bz=w-q*z+(pole[2]-r*z)*15;
+  let len=Math.hypot(bx,by,bz);
+  if(len<1e-4){bx=0;by=-z;bz=y;len=Math.hypot(bx,by,bz)||1;}
+  const along=(d*d+a*a-b*b)/(2*d),offset=Math.sqrt(Math.max(0,a*a-along*along))/len;
+  joint[0]=root[0]+x*along+bx*offset;
+  joint[1]=root[1]+y*along+by*offset;
+  joint[2]=root[2]+z*along+bz*offset;
+}
+
+// Presentation-only support lock. Do not touch fighter records or any keyed
+// strikes. Lock a real world point, not an anchor relative to fighter.x.
+function stabilizeFeet(state,f,t,j,feet,allow){
+  if(!state)return;
+  const frame=Math.round(t*60), facing=f.facing<0?-1:1,x=f.x||0,height=f.y||0;
+  const reset=state.fighter!==f||frame<state.frame||frame-state.frame>5||facing!==state.facing||Math.abs(x-state.x)>44;
+  if(reset||!allow){state.anchors=[null,null];state.last=null;}
+  // The simulator keeps input velocity when pushed against its game bounds.
+  // Keep both feet quiet there instead of walking or paging them in place.
+  const wall=!!state.last&&f.pose==='walk'&&state.pose==='walk'&&Math.abs(x-state.x)<1e-5&&Math.abs(f.vx||0)>.1;
+  state.wall=wall;
+  const delta=frame-state.frame;
+  state.fighter=f;state.frame=frame;state.facing=facing;state.x=x;state.pose=f.pose;
+  if(!allow)return;
+  const previous=state.last;
+  state.last=[];
+  for(let i=0;i<2;i++){
+    const foot=feet[i], ankle=j[i?FA:A], world=x+facing*ankle[0];
+    let a=state.anchors[i],hold=foot.plant>=.995;
+    if(wall){
+      const last=previous[i];
+      ankle[0]=facing*(last.x-x);ankle[2]=last.z;
+      ankle[1]=Math.max(17,last.y-height-3.5*Math.max(0,delta));
+      foot.pitch=lerp(last.pitch,0,Math.min(1,Math.max(0,delta)*.27));
+      foot.yaw=last.yaw;
+      foot.plant=ease((37-ankle[1])/20);
+      state.anchors[i]=null;
+    }else{
+      if(a&&!hold&&foot.plant<.54)state.anchors[i]=a=null;
+      if(hold&&!a)state.anchors[i]=a={x:world,y:height+17,z:ankle[2]};
+      if(a){
+        const settle=hold?1:ease((foot.plant-.55)/.445);
+        const dx=a.x-world;
+        const lock=settle*(1-ease((Math.abs(dx)-62)/50));
+        ankle[0]+=facing*dx*lock;
+        ankle[2]=lerp(ankle[2],a.z,lock);
+        if(hold)ankle[1]=a.y-height;
+      }
+    }
+    state.last.push({x:x+facing*ankle[0],y:height+ankle[1],z:ankle[2],pitch:foot.pitch,yaw:foot.yaw});
   }
 }
 
@@ -123,9 +182,9 @@ function mixAnchoredPose(f,motion,pose,t,time) {
   return input.map(([x,y],i)=>[lerp(base[i][0],x,keyed),lerp(base[i][1],y,keyed),0]);
 }
 
-export function pose3D(f,motion,time=0) {
+export function pose3D(f,motion,time=0,plantState) {
   motion ||= sampleMotion(f,time);
-  const s=styles[f.id]||styles[0], pose=f.pose||'idle', t=motion.t??0;
+  const s=styles[f.id]||styles[0], lengths=reach[f.id]||reach[0], pose=f.pose||'idle', t=motion.t??0;
   const j=mixAnchoredPose(f,motion,pose,t,time);
   const strike=isAttack(pose);
   const aerial=f.grounded===false || pose==='jump'||pose==='airkick';
@@ -148,6 +207,14 @@ export function pose3D(f,motion,time=0) {
   // silhouette off its authored impact and don't move any endpoint.
   const supportN=plantN*s.stance,supportF=plantF*(1-s.stance);
   const sum=supportN+supportF;
+  // Appearance-only pitch/yaw. Both ankle and forefoot remain held
+  // during a fully planted beat, toe rolls during lift/recovery.
+  const frontToe=legAttack?.06:s.toe[0]+.19*stride;
+  const nearFoot={yaw:lerp(frontToe,s.toe[0],plantN),pitch:-(motion.footTilt||0)*(1-plantN)||0,plant:plantN};
+  const farFoot={yaw:lerp(s.toe[1]+.20*aimHip,s.toe[1],plantF),pitch:-(motion.backTilt||0)*(1-plantF)||0,plant:plantF};
+  j[A][2]=s.spread+(1-plantN)*(10*aimHip+(legAttack?13*load:0));
+  j[FA][2]=-s.spread+(1-plantF)*(10*aimHip-3*stride);
+  stabilizeFeet(plantState,f,time,j,[nearFoot,farFoot],!aerial&&['idle','walk','guard','lowguard','crouch'].includes(pose)&&!f.reaction&&!f.action);
   const centerX=((j[A][0]+10)*supportN+(j[FA][0]+7)*supportF)/(sum||1);
   const centerZ=s.spread*(supportN-supportF)/(sum||1);
   const supportPower=ease(sum*1.7)*(strike?.17+.83*reset:pose==='dash'?.49:1);
@@ -166,10 +233,6 @@ export function pose3D(f,motion,time=0) {
   const nearHip=sideAnchor(j[H],s.waist,hipYaw,1,6);
   const farHip=sideAnchor(j[H],s.waist,hipYaw,-1,6);
 
-  // Keep foot depth fixed any time its sole is planted. It follows the hip
-  // only while lifted, so moving the torso cannot skate either foot.
-  j[A][2]=s.spread+(1-plantN)*(10*aimHip+(legAttack?13*load:0));
-  j[FA][2]=-s.spread+(1-plantF)*(10*aimHip-3*stride);
   j[K][2]=lerp(nearHip[2],j[A][2],.68)+4;
   j[FK][2]=lerp(farHip[2],j[FA][2],.68)-4;
   const crouch=pose==='crouch'||pose==='lowguard';
@@ -177,21 +240,18 @@ export function pose3D(f,motion,time=0) {
   const kneeTrack=(k,foot,weight)=>{j[k][0]+=clamp(j[foot][0]+track-j[k][0],-22,24)*weight;};
   kneeTrack(K,A,.55*plantN*(strike?.28+.72*reset:1));
   kneeTrack(FK,FA,.53*plantF*(strike?.28+.72*reset:1));
-  fitBend(nearHip,j[K],j[A],88*s.leg,91*s.leg,8);
-  fitBend(farHip,j[FK],j[FA],88*s.leg,91*s.leg,-8);
+  solveLimb(nearHip,j[K],j[A],lengths.leg,[.79,.19,.25],8);
+  solveLimb(farHip,j[FK],j[FA],lengths.leg,[.79,.19,-.25],8);
 
   j[E][2]=nearShoulder[2]+12+aimTorso*16;
   j[FE][2]=farShoulder[2]-9+aimTorso*13;
   j[W][2]=j[C][2]+s.shoulder*.87+(strike&&!legAttack?16*load:0);
   j[FW][2]=j[C][2]-s.shoulder*.63+(strike&&!legAttack?11*load:0);
-  fitBend(nearShoulder,j[E],j[W],82*s.arm,80*s.arm,13);
-  fitBend(farShoulder,j[FE],j[FW],82*s.arm,80*s.arm,-13);
+  solveLimb(nearShoulder,j[E],j[W],lengths.arm,[.08,-.92,.35],lengths.socket);
+  solveLimb(farShoulder,j[FE],j[FW],lengths.arm,[.08,-.92,-.35],lengths.socket);
 
-  // Yaw is measured from local +X toward -Z; pitch from +X toward +Y.
-  // Planted feet retain authored toe-out. Only unlocked feet can rotate.
-  const nearFoot={yaw:lerp(legAttack?.06:s.toe[0]+.19*stride,s.toe[0],plantN),
-    pitch:-(motion.footTilt||0)*(1-plantN)||0,plant:plantN};
-  const farFoot={yaw:lerp(s.toe[1]+.20*aimHip,s.toe[1],plantF),
-    pitch:-(motion.backTilt||0)*(1-plantF)||0,plant:plantF};
-  return {j,nearShoulder,farShoulder,nearHip,farHip,nearFoot,farFoot,torsoYaw,hipYaw,headYaw,scale:1};
+  // Drive secondary action off the same fixed simulation tick.
+  const reaction=f.reaction, recoil=pose==='hurt'||pose==='down'?Math.sin(Math.PI*clamp(t,0,1)):0;
+  const drive=strike?load:0;
+  return {j,nearShoulder,farShoulder,nearHip,farHip,nearFoot,farFoot,torsoYaw,hipYaw,headYaw,scale:1,t,drive,recoil,reaction:reaction?.pose || ''};
 }

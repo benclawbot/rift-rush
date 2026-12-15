@@ -53,7 +53,7 @@ function light(c,x,y,r,color,a){
   c.fillStyle=g;c.fillRect(x-r,y-r,r*2,r*2);
 }
 
-export function drawStageLights(c,stage,lens,t){
+export function drawStageLights(c,stage,lens,t,{floor=true}={}){
   const s=STAGES[stage], far=lens[0], deck=lens[2];
   c.save();c.globalCompositeOperation='screen';
   s.lamps.forEach(([x,y],i)=>{
@@ -63,7 +63,7 @@ export function drawStageLights(c,stage,lens,t){
   c.lineWidth=stage===1?1:1.5;
   c.strokeStyle=stage===0?'#f58dff':stage===1?'#ffc784':'#8cfdf1';
   // Short ripples only inside the existing reflection pools, never behind HUD.
-  s.floor.forEach((position,i)=>{
+  if(floor)s.floor.forEach((position,i)=>{
     c.beginPath();
     for(let j=0;j<7;j++){
       const u=mod(t*(.016+.005*j)+j*.213+i*.39,1);
