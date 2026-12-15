@@ -1,0 +1,49 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import * as T from '../dist/vendor/three.module.js';
+import {cameraSpec,useThreePreview} from '../dist/fight-3d.js';
+import {createFighterModel} from '../dist/fight-models3d.js';
+import {pose3D} from '../dist/fight-pose3d.js';
+import {Combat} from '../dist/combat.js';
+import {sampleMotion} from '../dist/motion.js';
+
+test('WebGL projection aligns with existing gameplay plane and has an explicit Canvas fallback',()=>{
+  assert.equal(useThreePreview(''),true);
+  assert.equal(useThreePreview('?render=2d'),false);
+  assert.equal(useThreePreview('?render=3d'),true);
+  const p=cameraSpec(607);
+  const camera=new T.PerspectiveCamera(p.fov,p.aspect,8,5200);
+  camera.position.set(p.x,p.y,p.z);
+  camera.lookAt(p.x,p.y,0);
+  camera.updateMatrixWorld();
+  const screen=(x,y,z)=>{
+    const q=new T.Vector3(x,y,z).project(camera);
+    return [(q.x+1)*640,(1-q.y)*360];
+  };
+  for(const [x,y] of [[86,0],[1194,0],[640,310],[0,-113],[1280,607]]){
+    const [u,v]=screen(x,y,0);
+    assert.ok(Math.abs(u-x)<1e-8 && Math.abs(v-(607-y))<1e-8);
+  }
+  assert.ok(Math.abs(screen(350,220,60)[0]-350)>7);
+});
+
+test('each sheet-derived fighter is a functional model with real mesh depth',()=>{
+  for(let id=0;id<4;id++){
+    const model=createFighterModel(T,id);
+    const game=new Combat({p1:id,mode:'training'});
+    const f=game.fighters[0];
+    f.pose='idle';
+    model.update(pose3D(f,sampleMotion(f,.3),.3),.3,f);
+    model.root.updateMatrixWorld(true);
+    let meshCount=0,triangleCount=0;
+    model.root.traverse(m=>{
+      if(!m.isMesh)return;
+      meshCount++;
+      triangleCount+=(m.geometry.index?.count??m.geometry.getAttribute('position')?.count??0)/3;
+    });
+    const v=new T.Box3().setFromObject(model.root).getSize(new T.Vector3());
+    assert.ok(meshCount>=9 && triangleCount>1000,`rig ${id} has ${meshCount} meshes, ${triangleCount} triangles`);
+    assert.ok([v.x,v.y,v.z].every(Number.isFinite) && v.y>230 && v.z>40,`rig ${id} has bounds ${v.toArray()}`);
+    model.dispose?.();
+  }
+});

@@ -119,6 +119,54 @@ const STYLE = [
   { beat:3.4, bob:3, shift:2, stride:43, lift:14, arc:.84, charge:1.24 },
   { beat:4.6, bob:4, shift:8, stride:42, lift:18, arc:1.15, charge:.85 },
 ];
+// Four stance keys per fighter, sampled on a seamless loop. Each key offsets the
+// pelvis, chest, head, far elbow/fist, near elbow/fist and both knees in that order.
+const IDLE_JOINTS = [H,C,N,FE,FW,E,W,FK,K];
+const IDLE = [
+  {period:1.13, offset:.07, keys:[ // Kai: compact boxing guard, roll and reset.
+    [[-15,4],[-20,2],[-16,1],[-16,1],[-21,3],[-12,3],[-7,4],[-12,4],[-6,5]],
+    [[-6,-6],[-4,-10],[1,-8],[-1,-6],[-4,-14],[-6,-6],[-12,-19],[-4,-3],[-1,-4]],
+    [[11,1],[17,4],[13,1],[13,8],[16,-1],[16,1],[17,-10],[3,0],[11,5]],
+    [[2,5],[5,10],[5,5],[7,5],[8,-10],[2,12],[-5,9],[-1,6],[6,5]],
+  ]},
+  {period:.83, offset:.26, keys:[ // Vesper: spring through the knees, counterweight her hands.
+    [[0,10],[-5,12],[-6,8],[-2,7],[-8,-2],[4,11],[12,17],[-7,9],[8,9]],
+    [[9,-7],[7,-13],[6,-10],[7,-11],[15,-19],[1,-7],[-4,-11],[1,-7],[11,-3]],
+    [[-4,5],[0,7],[3,5],[9,7],[12,13],[-6,-2],[-9,-12],[-8,6],[2,5]],
+    [[-10,-4],[-16,-9],[-13,-7],[-13,-6],[-10,-9],[-8,-7],[2,4],[-12,-3],[-5,-1]],
+  ]},
+  {period:1.49, offset:.18, keys:[ // Onyx: slow, heavy brace and a deliberate opening of the guard.
+    [[-12,9],[-16,11],[-11,8],[-9,9],[-12,15],[-14,11],[-10,10],[-10,6],[-4,7]],
+    [[-8,3],[-10,-5],[-6,-3],[5,-4],[9,-13],[-20,-7],[-17,-14],[-6,2],[1,2]],
+    [[7,-4],[11,-10],[8,-7],[16,-4],[16,-12],[-1,-5],[9,-11],[1,-2],[7,-3]],
+    [[11,4],[16,8],[11,6],[16,5],[11,11],[9,8],[15,17],[5,3],[11,8]],
+  ]},
+  {period:1.31, offset:.43, keys:[ // Rei: low, asymmetric guard; dip, lead, then draw back.
+    [[-17,4],[-21,13],[-22,9],[-19,8],[-25,-13],[-16,12],[-14,19],[-14,6],[-6,5]],
+    [[-4,12],[-2,21],[-3,12],[-7,12],[-16,-10],[-2,14],[-7,6],[-7,9],[3,10]],
+    [[14,4],[21,7],[16,6],[23,7],[19,13],[14,3],[17,-17],[6,2],[12,6]],
+    [[0,-4],[3,-6],[6,-6],[1,-5],[4,3],[1,-7],[3,-10],[0,-3],[5,-3]],
+  ]},
+];
+
+// A circular Catmull-Rom curve keeps both position and velocity continuous across
+// the four keys. Ankles never enter the curve: only the knees and weight move.
+function idleStance(id,time,amount=1) {
+  const j=neutralStance(id);
+  const {period,offset,keys}=IDLE[id];
+  const beat=((time/period+offset)%1+1)%1*4;
+  const index=Math.floor(beat);
+  const u=beat-index, u2=u*u, u3=u2*u;
+  const weights=[(-u3+2*u2-u)*.5,(3*u3-5*u2)*.5+1,(-3*u3+4*u2+u)*.5,(u3-u2)*.5];
+  for(let i=0;i<IDLE_JOINTS.length;i++) {
+    const target=j[IDLE_JOINTS[i]];
+    for(let k=0;k<4;k++) {
+      const point=keys[(index+k+3)%4][i], w=weights[k]*amount;
+      add(target,point[0]*w,point[1]*w);
+    }
+  }
+  return j;
+}
 const WIN = [
   { ...POSES.win, E:[-54,-250], W:[-37,-311] },
   { H:[-5,-137],C:[-21,-220],N:[-8,-265],FE:[39,-175],FW:[14,-137],E:[-66,-244],W:[-12,-289],K:[56,-81],A:[80,-17] },
@@ -164,8 +212,11 @@ function sway(j, x, y) {
   add(j[K],x*.5+y*.33,y*.5);
   add(j[FK],x*.5-y*.33,y*.5);
 }
+function neutralStance(id) {
+  return BASE.map(([x,y],i)=>[x+STANCES[id][i][0],y+STANCES[id][i][1]]);
+}
 function stance(id, time, style) {
-  const j = BASE.map(([x,y], i) => [x+STANCES[id][i][0],y+STANCES[id][i][1]]);
+  const j = neutralStance(id);
   const phase = style.beat*time+id*1.74;
   const rock = Math.sin(phase);
   const breath = Math.cos(phase*.46);
@@ -190,11 +241,16 @@ function walk(m, frames, speed, style) {
   const amount=at(frames,0,4);
   const lead=Math.max(0,lift)*amount, rear=Math.max(0,-lift)*amount;
   j[A][1]=BASE[A][1];
-  add(j[A],-reach*dir*amount,-lead*style.lift);
-  add(j[FA],reach*dir*amount,-rear*style.lift);
-  add(j[K],-reach*dir*.67*amount+lead*12,-lead*style.lift*.65);
-  add(j[FK],reach*dir*.67*amount+rear*13,-rear*style.lift*.63);
-  sway(j,dir*amount*8,(5-11*square(lift))*amount);
+  const step=style.lift*.73;
+  add(j[A],-reach*dir*amount,-lead*step);
+  add(j[FA],reach*dir*amount,-rear*step);
+  add(j[K],-reach*dir*.67*amount+lead*12,-lead*step*.65);
+  add(j[FK],reach*dir*.67*amount+rear*13,-rear*step*.63);
+  // Hold the horizon while pelvis catches weight; the head shouldn't pogo
+  // from raised foot to raised foot. No changes to the planted x derivative.
+  const compression=(2.9-6.5*square(lift))*amount;
+  sway(j,dir*amount*8,compression);
+  add(j[N],0,-compression*.48);
   add(j[W],reach*dir*.27*amount,-lead*6);
   add(j[FW],-reach*dir*.24*amount,-rear*8);
   m.footTilt=lead*.21*dir;
@@ -307,7 +363,9 @@ function attack(m, f, pose, style, id) {
       add(j[FW],-44*pull,-58*pull);
     } else {
       add(j[W],-21*pull,17*recoil-17*pull);
-      add(j[E],-38*pull,9*pull);
+      // The elbow falls back under the glove on an uppercut follow-through.
+      // It doesn't collapse into the shoulder as the bent arm comes home.
+      add(j[E],-38*pull,(pose==='uppercut'?58:9)*pull);
       add(j[FW],9*recoil,9*recoil);
     }
     const weight=style.charge;
@@ -358,9 +416,32 @@ export function sampleMotion(f, time=0) {
   const speed=(f.vx||0)*(f.facing||1);
   const t=Number.isFinite(f.t) ? Math.max(0,Math.min(1,f.t)) : 0;
   const frames=f.poseFrames ?? t*36;
-  const j=stance(id,time,style);
+  const j=pose==='idle'
+    ? idleStance(id,time,f.poseFrames==null ? 1 : .35+.65*at(frames,0,8))
+    : stance(id,time,style);
   const m={j,t,footTilt:0,backTilt:0};
-  if (isAttack(pose)) attack(m,f,pose,style,id);
+  if (isAttack(pose)) {
+    // Use the same neutral guard when settling out of a grounded attack. A
+    // visible recovery doesn't snap between the old stance and the idle keys.
+    // Blends start/stay outside authored contact frames, including multi-hits.
+    const frame=f.action?.frame;
+    if(f.grounded && frame>=0 && frame<3) {
+      const idle=idleStance(id,time);
+      for(let i=0;i<j.length;i++) blend(j[i],idle[i],1-at(frame,0,3));
+    }
+    attack(m,f,pose,style,id);
+    if(f.grounded && f.action) {
+      const {strikes,duration}=f.action.move;
+      const last=strikes.at(-1).frame;
+      const recovery=at(frame,last+(duration-last)*.59,duration-1);
+      if(recovery>0){
+        const resting=idleStance(id,time,.35);
+        for(let i=0;i<j.length;i++) blend(j[i],resting[i],recovery);
+        m.footTilt*=1-recovery;
+        m.backTilt*=1-recovery;
+      }
+    }
+  }
   else if (pose==='walk') walk(m,frames,speed,style);
   else if (pose==='dash') dash(m,f.dash?.back ?? speed<0);
   else if (pose==='jump') jump(m);
@@ -376,6 +457,8 @@ export function sampleMotion(f, time=0) {
       m.footTilt=.41; m.backTilt=.6;
     }
   } else if (pose==='guard'||pose==='lowguard'||pose==='crouch') {
+    // A held guard transfers weight above planted support, not on floating feet.
+    j[FA][1]=j[A][1]=BASE[A][1];
     toward(j,POSES[pose],f.reaction?1:at(frames,-2,3));
     const block=f.reaction?(1-at(t,0,.75)) * Math.cos(t*7):0;
     sway(j,-10*block,5*block+Math.cos(time*style.beat)*2);

@@ -38,3 +38,9 @@
 | Storm Harbor | [Hard Battle 1](https://opengameart.org/content/hard-battle-1) | 170 BPM |
 
 The menu and selection music, fallback scores, interface cues, and synthesized combat layers are original to RIFT RUSH. The bundled samples and deployment credits are in `dist/assets/sfx/`.
+
+## 3D review draft
+
+The new fighter meshes are built for Rift Rush from its four original character sheets. The canvas, leather, painted-metal and ripstop base-color swatches are original generated material art, wrapped onto the meshes rather than used as character cutouts.
+
+The opt-in browser renderer uses [Three.js r180](https://github.com/mrdoob/three.js/releases/tag/r180), included under the [MIT license](dist/vendor/THREE-LICENSE.txt). [IRONBLOOD](https://github.com/RaulJaspal/ironblood) was a reference for separating animation from combat timing, the [Ozz Foot IK sample](https://github.com/guillaumeblanc/ozz-animation/blob/master/samples/foot_ik/README.md) for planted-foot constraints, and [Not Mortal Kombat](https://github.com/jc-able/not-mortal-kombat/blob/main/mk_camera.gd) for keeping jumps in view. No characters, animations, or code were imported from those examples.

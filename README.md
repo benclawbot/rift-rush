@@ -50,7 +50,9 @@ Double-tap a direction to dash. Crouch and kick to sweep. Crouch and press Heavy
 
 ## Art and soundtrack
 
-All four fighters use the facial artwork from their roster portraits directly in the arena. Their bodies remain articulated, with distinct movement and strike timing for each fighter. Combat rules and input timings are unchanged.
+All four fighters use the facial artwork from their roster portraits directly in the arena. Their bodies remain articulated, with longer legs and torsos, smaller heads and gloves, and distinct movement for each fighter. Each fighter animates in place with a different idle rhythm and planted feet. The fight camera tightens at close range while stage scenery and weather move at separate depths; the HUD stays put. Kai and Rei's split scarves trail, droop and settle independently, and each special has effects timed to its actual contact frames. Combat rules and input timings are unchanged.
+
+Visual comparisons used publisher-supplied match frames from [Street Fighter 6](https://store.steampowered.com/app/1364780/Street_Fighter_6/) and [Mortal Kombat 1](https://store.steampowered.com/app/1971870/Mortal_Kombat_1/): planted feet, readable full-body silhouettes, and a camera that gives the fighters room without making them tiny. No reference art is used in Rift Rush.
 
 The stages have separate stereo battle tracks by MintoDog: **Hard Battle 2** at Neon Heights, **Heavy Battle 2** at Ember Shrine, and **Hard Battle 1** at Storm Harbor. The fight tracks are bundled locally and licensed CC0. Menu music, fight announcements, and impact sounds are unchanged.
 
@@ -67,3 +69,7 @@ Open [localhost on port 3000](http://localhost:3000/). Run `npm test` with a cur
 ## Credits
 
 [Audio sources, artists, and licenses](CREDITS.md) cover Aimee Smith’s announcer recordings and Independent.nu’s hit sounds. Barlow and Barlow Condensed by Jeremy Tribby are included under the [SIL Open Font License](dist/assets/barlow-LICENSE.txt). The game uses original illustrations generated for Rift Rush, with portrait-based fighter heads, code-drawn bodies, and animated effects.
+
+### 3D match presentation
+
+Matches use original WebGL2 mesh fighters, independently turning feet, planted stances, and dimensional arenas in front of painted backdrops. The camera moves closer during exchanges and widens for jumps and corner-to-corner spacing. Side-view movement, frame data and hitboxes are unchanged. Canvas is available automatically if WebGL2 is unavailable or by appending `?render=2d`. The Screen Shake setting and system reduced-motion preference govern the brief camera kick on heavy hits and supers.

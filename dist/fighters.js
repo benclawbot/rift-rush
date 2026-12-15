@@ -1,20 +1,23 @@
 /* The rigs use ground-relative coordinates, with positive x toward the opponent. */
 import {isAttack, sampleMotion} from './motion.js';
-import {drawPortraitHead} from "./portrait-rig.js";
+import {drawPortraitHead} from './portrait-rig.js';
+import {retargetArtPose} from './fighter-proportions.js';
+import {drawScarf} from './scarf.js';
+import {drawSpriteFighter} from './sprite-render.js';
 const H = 0, C = 1, N = 2, FE = 3, FW = 4, E = 5, W = 6, FK = 7, FA = 8, K = 9, A = 10;
-const INK = '#100e1a';
+const INK = '#17121d';
 const P = [
   { skin:'#b96d48', lit:'#eca170', shade:'#763644', deep:'#49263c', glow:'#ff873c', pale:'#ffcb77',
-    a:'#f46625', b:'#942c2c', c:'#3e1c2a', cloth:'#29283a', fold:'#151522', sheen:'#5f5264',
+    a:'#cb5629', b:'#713033', c:'#3e1c2a', cloth:'#29283a', fold:'#151522', sheen:'#554b5b',
     hair:'#eee5d9', hairShadow:'#8c8398', off:'#ffe7b4' },
   { skin:'#a96056', lit:'#e39379', shade:'#6e344d', deep:'#492439', glow:'#f65abf', pale:'#ffa7dd',
-    a:'#d83d9e', b:'#831d68', c:'#400e42', cloth:'#30243c', fold:'#1b172d', sheen:'#67547a',
+    a:'#9f2865', b:'#672446', c:'#3d1736', cloth:'#30243c', fold:'#1b172d', sheen:'#5a4b64',
     hair:'#342442', hairShadow:'#1d172b', off:'#d692fa' },
   { skin:'#75443a', lit:'#ae6950', shade:'#482737', deep:'#331f2b', glow:'#ffc34e', pale:'#fff193',
-    a:'#d8962e', b:'#81511f', c:'#3f3029', cloth:'#343442', fold:'#1e1d2c', sheen:'#615d6b',
+    a:'#b38237', b:'#745329', c:'#3f3029', cloth:'#33343d', fold:'#1e1d2c', sheen:'#595965',
     hair:'#2a2231', hairShadow:'#151320', off:'#ffe1a1' },
   { skin:'#be8671', lit:'#dea78a', shade:'#734b59', deep:'#462c3d', glow:'#48eccf', pale:'#9effee',
-    a:'#24a794', b:'#175d66', c:'#193043', cloth:'#253744', fold:'#181e2a', sheen:'#4a6371',
+    a:'#237d75', b:'#18515a', c:'#193043', cloth:'#242e38', fold:'#171c23', sheen:'#465660',
     hair:'#151e29', hairShadow:'#141b28', off:'#a2e2ee' },
 ];
 const ALTS = [
@@ -34,7 +37,7 @@ function fill(g, s, color, outline = null, width = 2) {
   g.fill(p);
   if (outline) {
     g.strokeStyle = outline;
-    g.lineWidth = width;
+    g.lineWidth = width * .71;
     g.stroke(p);
   }
 }
@@ -50,7 +53,7 @@ function ellipse(g, x, y, rx, ry, c, outline, width = 2, angle = 0) {
   g.fill();
   if (outline) {
     g.strokeStyle = outline;
-    g.lineWidth = width;
+    g.lineWidth = width * .71;
     g.stroke();
   }
 }
@@ -61,10 +64,10 @@ function eased(t) {
 function point(x, y) { return [x, y]; }
 function translate(g, p) { g.translate(p[0], p[1]); }
 const DIMENSIONS = [
-  { shoulder:35, waist:32, arm:1.03, leg:1, head:.96, size:.98 },
-  { shoulder:30, waist:30, arm:.83, leg:.93, head:.94, size:.97 },
-  { shoulder:43, waist:37, arm:1.22, leg:1.12, head:1.04, size:1.025 },
-  { shoulder:32, waist:28, arm:.87, leg:.91, head:.98, size:.98 },
+  { shoulder:40, waist:30, arm:.95, leg:.87, head:.72, glove:.85, collar:.94, size:.98 },
+  { shoulder:33, waist:27, arm:.76, leg:.81, head:.72, glove:.82, collar:.90, size:.97 },
+  { shoulder:44, waist:37, arm:1.08, leg:1.00, head:.74, glove:.88, collar:1, size:1.025 },
+  { shoulder:35, waist:28, arm:.82, leg:.80, head:.74, glove:.83, collar:.95, size:.98 },
 ];
 function localSegment(g, a, b, length = 100, width = 1) {
   translate(g, a);
@@ -123,7 +126,7 @@ function leg(g, p, id, dims, hip, knee, ankle, far, kickAngle) {
   g.save();
   translate(g, ankle);
   g.rotate(kickAngle || 0);
-  g.scale(dims.leg * (far ? .91 : 1), dims.leg);
+  g.scale(dims.leg * (far ? .91 : 1), .91);
   boot(g, p, id, far);
   g.restore();
 }
@@ -230,7 +233,7 @@ function arms(g, p, id, dims, shoulder, elbow, wrist, far, pose) {
   g.save();
   translate(g, wrist);
   g.rotate(Math.atan2(wrist[1] - elbow[1], wrist[0] - elbow[0]) - Math.PI / 2);
-  g.scale(thick, thick);
+  g.scale(thick * dims.glove, thick * (.89 + .11 * dims.glove));
   if (pose === 'throw') g.rotate(-.13);
   fist(g, p, id, far);
   g.restore();
@@ -327,6 +330,11 @@ function body(g, p, id, dims, chest, hip) {
     }
   }
 
+  if (id===0 || id===1) {
+    line(g,'M-40 20q4 12 11 17 M-39 41q6 7 10 8 M-34 58l9-3 M-32 64l7-3 M34 23l-8 8 M31 26l-5 9 M27 43l8-9',p.fold,1.25);
+  } else {
+    line(g,'M-32 38l7 5 3 9 M-35 46l5 5 M15 31q12-4 19-14 M22 32l10-6 M-25 65l-4 10 M21 59l-10 2',p.fold,1.45);
+  }
   // Portrait-specific tailoring on the articulated torso: zips, straps and brushed edges.
   if (id < 2) {
     const edge = id === 1 ? '#ffd2e6' : '#cac2c5';
@@ -354,35 +362,10 @@ function body(g, p, id, dims, chest, hip) {
   line(g, 'M-22 94 -22 106 M24 91 25 105 M-27 110 -17 114 M3 113 12 113 20 109', p.sheen, 1.7);
   g.restore();
 }
-function tails(g, p, id, chest, hip, time, speed, pose, t) {
-  const attacking = isAttack(pose) && t > .2 && t < .65;
-  const motion = Math.min(Math.abs(speed || 0) / 15, 1);
-  const flutter = Math.sin(time * (7 + motion * 4));
-  const root = torsoPoint(chest, hip, 7, -18);
+function drawCollarTrail(g,p,id,f,chest,hip,t,time){
   g.save();
-  translate(g, root);
-  const floor = pose === 'down' ? eased(t) : 0;
-  g.rotate(-floor * .1 + flutter * .08 * (1 - floor) - (attacking ? .12 : 0));
-  g.scale(1 + motion * .22 + (attacking ? .09 : 0), 1 - floor * .67);
-  if (id === 0) {
-    fill(g, 'M12 -10 Q-18 -21 -47 -7 Q-77 5 -97 -10 Q-125 -30 -153 -25 L-178 -31 -166 -20 -186 -17 -172 -10 -188 -2 Q-170 2 -152 -2 Q-129 -9 -107 13 Q-84 36 -63 23 Q-37 9 -17 15 L2 19 16 7Z', p.b, INK, 4);
-    fill(g, 'M7 -10 Q-22 -16 -51 -4 Q-75 8 -97 -8 Q-124 -27 -154 -23 L-175 -28 -162 -20 -182 -15 Q-158 -15 -147 -18 Q-124 -20 -108 -4 Q-87 15 -67 12 Q-47 5 -20 1 L6 8Z', p.a);
-    fill(g, 'M-8 -8 Q-30 -11 -54 1 Q-76 13 -95 2 Q-118 -17 -140 -19 L-160 -19 Q-129 -28 -105 -11 Q-79 8 -61 0 Q-38 -11 -8 -8Z M-158 -8 -178 -5 -182 -2 -166 -1Z', p.glow);
-    fill(g, 'M-68 15 Q-48 6 -26 8 L-45 15 -40 17 Q-59 22 -67 26 Q-86 31 -101 17 L-118 1 Q-101 13 -89 17 Q-76 21 -68 15Z', p.c);
-    line(g, 'M-24 -9 Q-42 -7 -56 0 Q-69 7 -81 4 M-108 -8 Q-127 -24 -147 -23 M-148 -13 -168 -9 M-70 21 Q-54 13 -37 11', p.pale, 1.7);
-    g.rotate(.1 + .08 * flutter);
-    fill(g, 'M2 5 Q-26 8 -49 28 Q-68 49 -97 45 Q-121 41 -139 49 L-168 64 -156 64 -163 74 -143 67 -142 73 Q-112 52 -97 61 Q-63 67 -43 48 Q-19 22 9 19Z', p.b, INK, 3.4);
-    fill(g, 'M-43 34 Q-63 56 -102 51 Q-124 47 -152 63 Q-121 40 -99 46 Q-74 50 -56 32 Q-36 17 -15 13Z', p.a);
-    line(g, 'M-16 17 Q-38 21 -50 37 M-85 52 -104 49 Q-125 48 -145 60', p.glow, 1.7);
-  } else if (id === 3) {
-    fill(g, 'M15 -10 Q-14 -20 -43 -6 Q-70 5 -89 -3 Q-115 -22 -141 -17 L-168 -20 -158 -11 -179 -7 -171 -2 Q-149 3 -132 -2 Q-113 -5 -91 12 Q-69 25 -48 16 Q-19 8 7 18Z', p.b, INK, 4);
-    fill(g, 'M6 -9 Q-20 -12 -47 0 Q-68 10 -87 2 Q-112 -14 -134 -14 L-165 -18 -153 -9 -168 -6 Q-144 -6 -129 -8 Q-110 -8 -93 6 Q-75 19 -57 11 Q-29 2 4 6Z', p.a);
-    line(g, 'M-14 -7 Q-35 -6 -50 1 Q-69 10 -83 4 Q-104 -9 -116 -11 M-128 -13 -148 -13 M-99 7 Q-88 16 -81 16', p.pale, 2);
-    g.rotate(.13 + .12 * flutter);
-    fill(g, 'M4 6 Q-31 7 -53 28 Q-71 44 -94 37 Q-111 30 -133 41 L-142 47 -153 48 -146 53 -155 61 -134 62 Q-115 44 -96 52 Q-65 62 -42 42 Q-19 20 11 20Z', p.c, INK, 3.5);
-    fill(g, 'M-18 18 Q-39 20 -63 42 Q-81 49 -95 43 Q-121 33 -141 50 Q-118 43 -97 50 Q-70 59 -46 37Z', p.a);
-    line(g, 'M-34 25 Q-47 31 -55 38 M-79 45 Q-93 46 -103 41 M-119 41 -128 44 -134 48', p.glow, 1.7);
-  }
+  translate(g,torsoPoint(chest,hip,7,-18));
+  drawScarf(g,p,id,f,t,time);
   g.restore();
 }
 
@@ -405,7 +388,7 @@ function collar(g, p, id, chest, hip) {
 function ponytail(g, p, time, speed, pose, t) {
   g.save();
   g.translate(-19, -30);
-  g.rotate(Math.sin(time * 6.3) * .11 - Math.min(Math.abs(speed || 0) / 48, .28) + (pose === 'down' ? 1.8 * eased(t) : 0));
+  g.rotate(-.23 + Math.sin(time * 5.4) * .056 - Math.max(-.27, Math.min((speed || 0) / 43, .31)) + (pose === 'down' ? 1.33 * eased(t) : 0));
   fill(g, 'M14 2 Q14 -16 -2 -23 Q-24 -35 -46 -20 Q-60 -11 -71 11 Q-90 45 -78 68 Q-71 84 -82 97 L-94 105 -80 101 -86 111 Q-61 98 -60 79 Q-52 88 -56 100 Q-37 87 -38 67 L-46 46 Q-42 64 -34 72 Q-40 54 -30 29 Q-19 8 -11 4 L4 13Z', p.hair, INK, 3.7);
   fill(g, 'M-1 -20 Q-23 -27 -43 -15 Q-58 -3 -68 24 Q-76 45 -70 66 Q-64 87 -80 103 Q-59 93 -58 76 Q-53 61 -60 47 Q-57 15 -34 -4 Q-13 -14 0 -6Z', p.hairShadow);
   fill(g, 'M-3 -18 Q-25 -33 -49 -13 Q-69 5 -75 31 Q-57 10 -48 0 Q-32 -15 -16 -17 7 -9 4 3 Q13 -8 -3 -18Z', p.sheen);
@@ -513,9 +496,22 @@ function reiHead(g, p, tense) {
   fill(g, 'M-27 0 -24 -3 -21 -1 -21 3 -24 6 -27 4Z', p.a);
   line(g, 'M-26 2 -23 0 -22 2', p.pale, 1.3);
 }
-function head(g, p, id, dims, joint, chest, hip, pose, t, time, speed) {
+function neck(g,p,id,c,n){
+  g.save();
+  localSegment(g,c,n,100);
+  const hide=id===3;
+  const shade=hide?p.fold:p.shade, color=hide?p.cloth:p.skin, light=hide?p.sheen:p.lit;
+  fill(g,'M-23 -13 Q-15 19 -14 59 L-11 104 19 109 24 25 30 -4 7 -16Z',color,INK,2.4);
+  fill(g,'M-16 -8 -9 20 -5 70 -4 99 -12 104 -15 57 -21 20Z',shade);
+  fill(g,'M8 -7 18 2 16 36 12 52 10 74 12 21Z',light);
+  line(g,'M-4 10 Q2 24 5 48 M3 65 6 86',shade,1.5);
+  g.restore();
+}
+function headTilt(chest, hip, pose, t) {
   const lean = Math.atan2(chest[0] - hip[0], hip[1] - chest[1]);
-  const tilt = pose === 'down' ? -.9 * eased(t) : pose === 'hurt' ? -.29 : pose === 'win' ? -.14 : lean * .28;
+  return pose === 'down' ? -.9 * eased(t) : pose === 'hurt' ? -.29 : pose === 'win' ? -.14 : lean * .28;
+}
+function head(g, p, id, dims, joint, tilt, pose, t, time, speed) {
   const tense = isAttack(pose) || pose === 'hurt';
   const blink = !tense && (time + id * .67) % 4.7 > 4.56;
   g.save();
@@ -536,14 +532,21 @@ function head(g, p, id, dims, joint, chest, hip, pose, t, time, speed) {
  * Draws a fighter at the current origin, with +x facing the opponent.
  * The caller mirrors the context when the fighter faces left and supplies time in seconds.
  */
-export function drawFighter(ctx, f, time) {
+export function drawFighter(ctx, f, time, motion = null, stage = 0) {
   const id = Number.isInteger(f.id) && f.id >= 0 && f.id < 4 ? f.id : 0;
   const p = f.alt ? { ...P[id], ...ALTS[id] } : P[id];
   const dims = DIMENSIONS[id];
   const pose = f.pose || 'idle';
   const speed = (f.vx || 0) * (f.facing || 1);
   const now = Number.isFinite(time) ? time : 0;
-  const {j,t,footTilt,backTilt} = sampleMotion(f, now);
+  const {j: raw,t,footTilt,backTilt} = motion || sampleMotion(f, now);
+  const j = retargetArtPose(raw);
+  // The painted face includes chin and collar overlap. Slide the head center
+  // toward the shoulder girdle instead of exposing the whole neck link.
+  const dx=j[C][0]-j[N][0],dy=j[C][1]-j[N][1];
+  const reach=Math.hypot(dx,dy)||1, settle=Math.min(.38,[15,22,23,16][id]/reach);
+  j[N][0]+=dx*settle;
+  j[N][1]+=dy*settle;
   const spread = pose === 'down' ? 1 - eased(t) * .37 : 1;
   const farShoulder = torsoPoint(j[C], j[H], dims.shoulder * .71 * spread, -2);
   const nearShoulder = torsoPoint(j[C], j[H], -dims.shoulder * .86 * spread, 1);
@@ -554,13 +557,19 @@ export function drawFighter(ctx, f, time) {
   if (pose === 'down') ctx.translate(0, -eased(t) * (id === 2 ? 11 : 5));
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  if (id === 0 || id === 3) tails(ctx, p, id, j[C], j[H], now, speed, pose, t);
+  const tilt=headTilt(j[C],j[H],pose,t);
+  if(drawSpriteFighter(ctx,f,id,dims,j,now,t,footTilt,backTilt,stage,tilt)){
+    ctx.restore();
+    return;
+  }
+  if (id === 0 || id === 3) drawCollarTrail(ctx,p,id,f,j[C],j[H],t,now);
   leg(ctx, p, id, dims, farHip, j[FK], j[FA], true, backTilt);
   arms(ctx, p, id, dims, farShoulder, j[FE], j[FW], true, pose);
   leg(ctx, p, id, dims, nearHip, j[K], j[A], false, footTilt);
+  neck(ctx, p, id, j[C], j[N]);
   body(ctx, p, id, dims, j[C], j[H]);
   collar(ctx, p, id, j[C], j[H]);
-  head(ctx, p, id, dims, j[N], j[C], j[H], pose, t, now, speed);
+  head(ctx, p, id, dims, j[N], tilt, pose, t, now, speed);
   arms(ctx, p, id, dims, nearShoulder, j[E], j[W], false, pose);
   ctx.restore();
 }
