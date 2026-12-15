@@ -1,4 +1,6 @@
-import {contactCamera,contactGrade,contactStyle,contactImpulse} from './contact-presentation.js';
+import {contactCamera,contactGrade,contactImpulse} from './contact-presentation.js';
+import {MAX_IMPACT_PARTICLES,MAX_IMPACT_SHOTS,impactProfile,impactParticle,drawImpact,drawImpactParticle,bakedImpactAnchor} from './impact-fx.js';
+import {drawVesperFinisher} from './vesper-impact-art.js';
 import {cutStage, cutStageBackdrop, drawStageBackdrop, depthForFrame, drawDepthPlates, drawStageLights} from './stage-depth.js';
 import {StageGrounding} from './stage-grounding.js';
 import {drawSignatureFx} from './signature-fx.js';
@@ -199,7 +201,7 @@ export class Arena {
   }
   effect(e){
     const x=e.x,owner=e.owner,y=ground-effectHeight(e,this.fighters?.[owner]),col=roster[e.fighterId]?.color||'#fff0ae';
-    const impact=['hit','throw','block','clash','throwtech'].includes(e.type);
+    const fx=impactProfile(e);
     if(owner===0 && e.combo && (e.type==='hit'||e.type==='throw')){
       this.trainingDamage=e.damage+(e.combo===1?0:this.trainingDamage);
       const character=roster[e.fighterId];
@@ -219,24 +221,26 @@ export class Arena {
     if(impulse>0&&(this.jolt.tick!==this.clock||this.jolt.strength<=impulse))
       this.jolt={tick:this.clock,strength:impulse,direction};
     if(e.type==='land'&&owner!=null)this.landings[owner]=this.clock;
-    if(impact){
+    if(fx){
       if(e.target!=null)this.reactions[e.target]={...e,tick:this.clock};
-      const heavy=e.super||e.damage>=10||e.type==='throw';
-      const feel=contactStyle(e.type,heavy,this.reduce?.matches);
-      const {guard}=feel;
-      const color=guard?'#8fe6ff':e.counter?'#ffd566':e.armored?'#ad96fa':heavy?col:'#ffac53';
+      const guard=fx.impact==='guard',heavy=['heavy','throw','super','counter'].includes(fx.impact);
+      const color=fx.impact==='super'?(roster[e.fighterId]?.color||fx.color):e.armored&&!guard?'#c4a5ff':fx.color;
       if(!guard && e.target!=null)this.flinch[e.target]=5;
       if(!guard && e.combo && (e.combo>1||e.counter||e.armored))this.combos[owner]={count:e.combo,age:0,counter:e.counter,armor:e.armored};
-      const shot={type:'burst',x,y,age:0,...feel,
-        life:e.type==='throw'?25:feel.life,direction,heavy,color,target:e.target,owner,contact:e.type,
-        projectile:e.projectile,move:e.move,counter:e.counter,variant:e.fighterId??0};
+      const shot={type:'burst',x,y,age:0,...fx,
+        direction,heavy,guard,color,target:e.target,owner,contact:e.type,
+        projectile:e.projectile,move:e.move,knockdown:e.knockdown===true,variant:e.fighterId??0,
+        path:['kick','airKick','afterimage','neonCyclone'].includes(e.move)?'kick':
+          e.move==='sweep'?'sweep':e.move==='uppercut'?'rise':null,
+        seed:this.clock*13+Math.round(x+y)+(owner??0)*109};
       this.shots.push(shot);
-      for(let j=0;j<feel.count;j++){
-        const a=(Math.random()-.52)*2.1,v=3+Math.random()*(heavy?18:12);
-        this.sparks.push({x,y,shot,age:0,life:7+Math.random()*13,vx:direction*Math.cos(a)*v,vy:Math.sin(a)*v-2,color:j%3?color:'#fff8d7'});
+      if(this.shots.length>MAX_IMPACT_SHOTS)this.shots.shift();
+      if(!this.reduce?.matches){
+        const count=Math.min(fx.count,MAX_IMPACT_PARTICLES-this.sparks.length);
+        for(let j=0;j<count;j++)this.sparks.push(impactParticle(shot,j));
       }
     }else if(['dash','jump','land'].includes(e.type)){
-      if(!this.reduce?.matches)this.shots.push({type:'dust',x,y:ground-3,age:0,life:15,
+      if(!this.reduce?.matches&&this.shots.length<MAX_IMPACT_SHOTS)this.shots.push({type:'dust',x,y:ground-3,age:0,life:15,
         direction,contact:e.type, color:['#b090b0','#dca784','#83c5ce'][this.stage]||'#b090b0'});
     }
   }
@@ -280,19 +284,15 @@ export class Arena {
     const frame=this.cameraFrame=settleMatchFrame(this.cameraFrame,targetFrame,t,fighters,reduced);
     const motions=fighters.map((f,i)=>this.bakedVesper&&f.id===1?bakedFrame(f,t/60,fighters[1-i]):sampleMotion(f,t/60));
     let layer=null;
+    const burst=this.shots.findLast(p=>p.type==='burst'&&p.age<(p.contact==='throw'?20:8));
     if(this.three){
-      const burst=this.shots.findLast(p=>p.type==='burst'&&p.age<(p.contact==='throw'?20:8));
       const hit=burst&&{x:burst.x,y:burst.y,color:burst.color,target:burst.target,owner:burst.owner,kind:burst.contact,
         projectile:burst.projectile!=null,move:burst.move,age:burst.age,energy:Math.max(0,1-burst.age/7)**2*(burst.heavy?1:burst.guard?.36:.55)};
       const presentation=fighters.map((f,i)=>({contact:this.reactions[i]&&t-this.reactions[i].tick<28?this.reactions[i]:null,landAge:t-this.landings[i]}));
       try{
         layer=this.three.render(fighters,motions,this.stage,t/60,ground,frame,hit,presentation);
         const anchor=this.three.lastContact;
-        if(layer&&burst&&anchor&&!burst.anchored){
-          const dx=anchor.x-burst.x,dy=anchor.y-burst.y;
-          burst.x=anchor.x;burst.y=anchor.y;burst.path=anchor.strike;burst.anchored=true;
-          for(const spark of this.sparks)if(spark.shot===burst){spark.x+=dx;spark.y+=dy;}
-        }
+        if(layer&&burst&&anchor&&!burst.anchored)this.anchorImpact(burst,anchor);
         this.canvas.dataset.renderer=layer?'webgl3d':'canvas-fallback';
         if(layer?.dataset.vesperModel)this.canvas.dataset.vesperModel=layer.dataset.vesperModel;
         else delete this.canvas.dataset.vesperModel;
@@ -301,6 +301,13 @@ export class Arena {
         this.three.dispose?.();this.three=null;
         this.canvas.dataset.renderer='canvas-fallback';
         this.canvas.dataset.rendererReason='render-error';
+      }
+    }
+    if(this.bakedVesper){
+      // A second simultaneous strike may not own the one 3D contact light.
+      for(const p of this.shots)if(p.type==='burst'&&!p.anchored){
+        const anchor=bakedImpactAnchor(p,fighters,motions,ground);
+        if(anchor)this.anchorImpact(p,anchor);
       }
     }
     if(!layer&&this.bakedVesper){
@@ -431,12 +438,21 @@ export class Arena {
       text(c,result,640,165,31,'#ff8d50','center',2);c.restore();
     }
   }
+  anchorImpact(burst,anchor){
+    const dx=anchor.x-burst.x,dy=anchor.y-burst.y;
+    burst.x=anchor.x;burst.y=anchor.y;burst.path=anchor.strike||burst.path;
+    burst.anchored=true;burst.anchorSource=anchor.source||'contact';
+    for(const spark of this.sparks)if(spark.shot===burst){spark.x+=dx;spark.y+=dy;}
+  }
   drawEffects(c){
+    const reduced=this.reduce?.matches??false;
     for(const p of this.shots){
-      const span=p.path==='throw'?11:p.life;
-      if(p.age>=span)continue;
-      const a=p.age/span;c.save();c.translate(p.x,p.y);c.globalAlpha=1-a;
-      if(p.type==='dust'){
+      if(p.type==='burst'){
+        drawImpact(c,p,reduced,drawVesperFinisher);
+        continue;
+      }
+      if(!reduced&&p.age<p.life){
+        const a=p.age/p.life;c.save();c.translate(p.x,p.y);
         const land=p.contact==='land', kick=p.contact==='dash'?-p.direction:0;
         c.globalAlpha=(1-a)**2*(land?.36:.24);
         for(let j=0;j<5;j++){
@@ -444,23 +460,14 @@ export class Arena {
           const rise=(.6+Math.abs(f)*.7)*Math.sin(a*2.3)*(land?19:13);
           ellipse(c,dx,-rise,11+j*1.8+a*10,3.5+a*7,p.color);
         }
-      }else{
-        const r=p.reach*(.30+Math.sqrt(a));
-        c.globalAlpha=(1-a)**2*(p.heavy?.62:.41);
-        glow(c,0,0,r*1.35,p.color);
-        c.scale(p.direction,1);c.rotate(p.guard?0:p.path==='rise'?-.94:p.path==='sweep'?.11:p.path==='kick'?-.33:[-.33,.37,-.58,.86][p.variant]);
-        c.strokeStyle=p.guard?'#c6faff':'#fff0ba';
-        c.lineWidth=(p.heavy?5:3)*(1-a)+.5;
-        c.beginPath();c.ellipse(r*.14,0,r*.84,r*(p.guard?.73:.42),0,-1.16,1.16);c.stroke();
-        if(p.counter){c.beginPath();c.moveTo(-r*.6,0);c.lineTo(r,0);c.moveTo(0,-r*.47);c.lineTo(0,r*.47);c.stroke();}
-        ellipse(c,3,0,r*.23,r*.15,'#fff4de');
+        c.restore();
       }
+    }
+    if(!reduced&&this.sparks.length){
+      c.save();
+      for(const p of this.sparks)drawImpactParticle(c,p);
       c.restore();
     }
-    for(const p of this.sparks){
-      c.globalAlpha=1-p.age/p.life;poly(c,[p.x-2,p.y-2,p.x+2,p.y+2,p.x+p.vx*2.2,p.y+p.vy*2.2],p.color);
-    }
-    c.globalAlpha=1;
   }
   splash(c,label,color,opacity,sub){
     c.save();c.globalAlpha=opacity;c.translate(640,327);

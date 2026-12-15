@@ -1,5 +1,6 @@
 import * as THREE from './vendor/three.module.js';
 import {useBakedVesper,preloadBakedVesper,bakedStatus,bakedFrame,bakedGuardMark,makeBakedVesper,contactFeet} from './vesper-baked.js';
+import {bakedImpactAnchor} from './impact-fx.js';
 import {pose3D} from './fight-pose3d.js';
 import {hasVesperV7,makeVesperV7,preloadVesperV7,useVesperV7} from './vesper-rig3d.js';
 import {sampleVesper} from './vesper-motion.js';
@@ -177,7 +178,7 @@ export class Fight3D {
       const poses=fighters.map((f,i)=>models[i].isBaked?null:(models[i].isVesperV7?sampleVesper:pose3D)(f,motions[i],t,models[i].plants,
         {...presentation[i],guardMark:bakedGuardMark(fighters[1-i],f,samples[1-i]),cameraOpen:(1-Math.cos(yaws[i]))*.5}));
       for(let i=0;i<fighters.length;i++)if(poses[i])plantDuringPivot(models[i].turn,fighters[i],poses[i],yaws[i]);
-      const visual=reconcileContact(fighters,poses,yaws,hit);
+      const visual=bakedImpactAnchor(hit,fighters,samples,ground)??reconcileContact(fighters,poses,yaws,hit);
       this.contactLight.intensity=hit&&!reduced?hit.energy*(hit.kind==='block'?1150:2800):0;
       if(this.contactLight.intensity){
         this.contactLight.position.set(visual?.x??hit.x,visual?.height??ground-hit.y,(visual?.z??26)+24);
@@ -187,7 +188,7 @@ export class Fight3D {
         this.camera.updateMatrixWorld();
         const q=this.contactProject.set(visual.x,visual.height,visual.z).project(this.camera);
         this.lastContact={x:(W*.5+q.x*RENDER_WIDTH*.5-frame.x)/frame.scale,
-          y:(H*.5-q.y*RENDER_HEIGHT*.5-frame.y)/frame.scale,strike:visual.strike};
+          y:(H*.5-q.y*RENDER_HEIGHT*.5-frame.y)/frame.scale,strike:visual.strike,source:visual.source};
       }
       for(let i=0;i<fighters.length;i++){
         const f=fighters[i],model=models[i],pose=poses[i];

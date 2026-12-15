@@ -16,10 +16,10 @@ small{color:#dfcddd;font-size:.875rem}nav [aria-current=page]{font-weight:700;te
 </style>
 </head>
 <body><main>
-  <header><p>Rift Rush / Animation test</p><h1>Vesper: kick and throw</h1><p>Same match inputs and camera. Hit effects and audio are off so the movement is easier to see.</p></header>
+  <header><p>Rift Rush / Animation test</p><h1>Vesper: impact replay</h1><p>Watch a blocked kick, a clean hit, a heavy counter, and a throw. Switch the hit effects off to compare the poses. Replay audio is off.</p></header>
   <nav aria-label="Render modes"><a id="baked" href="?art=vesper-baked">Baked frames</a><a id="live" href="?art=vesper-v8">Previous live rig</a><a href="./?art=vesper-baked">Play Rift Rush</a></nav>
-  <canvas id="replay" width="1280" height="720" aria-label="Vesper and Onyx replaying the same kick and throw"></canvas>
-  <div class="transport"><button id="play" disabled>Play sequence</button><button id="slow" aria-pressed="false" disabled>Half speed</button><small id="status" role="status">Preparing the replay…</small></div>
+  <canvas id="replay" width="1280" height="720" aria-label="Vesper and Onyx replaying hits, a block, and a throw"></canvas>
+  <div class="transport"><button id="play" disabled>Play sequence</button><button id="slow" aria-pressed="false" disabled>Half speed</button><button id="effects" aria-pressed="true" disabled>Hit effects on</button><small id="status" role="status">Preparing the replay…</small></div>
   <noscript>Enable JavaScript to view the sequence.</noscript>
 </main>
 <script type="module" src="vesper-lab.js"></script></body></html>

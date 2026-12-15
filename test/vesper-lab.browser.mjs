@@ -31,6 +31,9 @@ test('motion lab renders the baked Vesper on touch WebGL with no GLB request', {
     await pause.waitFor();
     await page.getByRole('button',{name:'Half speed'}).tap();
     assert.equal(await page.getByRole('button',{name:'Half speed'}).getAttribute('aria-pressed'),'true');
+    const effects=page.getByRole('button',{name:'Hit effects on',exact:true});
+    await effects.tap();
+    assert.equal(await page.getByRole('button',{name:'Hit effects off',exact:true}).getAttribute('aria-pressed'),'false');
     await pause.tap();
     assert.deepEqual(errors,[]);
   }finally{await browser.close()}

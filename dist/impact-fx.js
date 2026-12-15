@@ -1,0 +1,161 @@
+// Deterministic contact art; no renderer dependency and no combat state writes.
+const KINDS=Object.freeze({
+  guard:   {life:15,radius:64, count:10,speed:9,  color:'#4bd5fa',core:'#d8f8ff'},
+  hit:     {life:15,radius:65, count:9, speed:12, color:'#ff9964',core:'#fff0cc'},
+  heavy:   {life:23,radius:108,count:16,speed:19, color:'#ff694e',core:'#fff0ca'},
+  counter: {life:23,radius:96, count:15,speed:18, color:'#ffc250',core:'#fff3b7'},
+  super:   {life:28,radius:127,count:19,speed:21, color:'#e18eff',core:'#fff2ff'},
+  throw:   {life:21,radius:95, count:13,speed:15, color:'#eeb68c',core:'#fff2dd'},
+  clash:   {life:18,radius:80, count:13,speed:14, color:'#b1abff',core:'#eef0ff'},
+});
+const HEAVY_MOVES=new Set(['heavy','airHeavy','sweep','uppercut','faultLine']);
+export const MAX_IMPACT_PARTICLES=48,MAX_IMPACT_SHOTS=8;
+const unit=x=>Math.max(0,Math.min(1,x));
+const jitter=(seed,i)=>{const x=Math.sin(seed*.73+i*127.1)*43758.5453;return x-Math.floor(x);};
+export function impactProfile(e={}){
+  const k=e.type==='block'||e.type==='throwtech'?'guard':e.type==='clash'?'clash':
+    e.type==='throw'?'throw':e.type!=='hit'?null:e.super?'super':e.counter?'counter':
+      e.knockdown||e.launch||e.damage>=10||HEAVY_MOVES.has(e.move)?'heavy':'hit';
+  return k?{impact:k,...KINDS[k]}:null;
+}
+export function impactParticle(shot,i){
+  const seed=shot.seed|0,j=jitter(seed,i),k=jitter(seed,i+214),v=jitter(seed,i+119);
+  const speed=shot.speed*(.52+k*.88);
+  const reflecting=shot.impact==='guard', radial=['counter','clash','super','throw'].includes(shot.impact);
+  const theta=radial?i*2.39996+j*.38:(j-.51)*(reflecting?2.8:1.95);
+  return {
+    x:shot.x,y:shot.y,shot,age:0,life:Math.floor(shot.life*(.55+v*.4)),
+    vx:Math.cos(theta)*speed*shot.direction*(reflecting?-1:1),
+    vy:Math.sin(theta)*speed*.69-1.5,color:i%3===0?shot.core:shot.color,
+    size:.9+j*(shot.impact==='hit'?1.4:2.3),
+  };
+}
+export function impactFrame(shot,reduced=false){
+  if(!Object.hasOwn(KINDS,shot.impact)||!(shot.age>=0&&shot.age<shot.life))return null;
+  if(reduced){
+    if(shot.age>=10)return null;
+    return {u:0,r:shot.impact==='guard'?37:29,gain:.8*(1-shot.age/10),reduced:true};
+  }
+  const u=unit(shot.age/shot.life);
+  return {u,r:shot.radius*(.37+.77*(1-(1-u)**2)),gain:(1-u)**1.38,reduced:false};
+}
+function diamond(c,x,y,w,h){
+  c.beginPath();c.moveTo(x-w,y);c.lineTo(x,y-h);c.lineTo(x+w,y);c.lineTo(x,y+h);c.closePath();c.fill();
+}
+function rim(c,r,tilt,start,end,sx=1,sy=.65){
+  c.beginPath();c.ellipse(0,0,r*sx,r*sy,tilt,start,end);c.stroke();
+}
+function streak(c,theta,from,to,halfWidth){
+  const x=Math.cos(theta),y=Math.sin(theta),gx=-y*halfWidth,gy=x*halfWidth;
+  c.beginPath();c.moveTo(from*x-gx,from*y-gy);c.lineTo(to*x,to*y);
+  c.lineTo(from*x+gx,from*y+gy);c.lineTo(from*x*.65,from*y*.65);c.closePath();c.fill();
+}
+const slashAngles=[-1.12,-.72,-.39,-.05,.31,.65,1.11,2.51,3.34,3.87];
+export function drawImpact(c,shot,reduced=false,ornament=null){
+  const f=impactFrame(shot,reduced);
+  if(!f)return false;
+  const {u,r,gain}=f,{impact,color,core,direction}=shot;
+  c.save();c.translate(shot.x,shot.y);c.scale(direction<0?-1:1,1);
+  c.globalAlpha*=gain;
+  c.lineCap='round';c.lineJoin='round';
+  if(reduced){
+    // A small stationary mark gives contact feedback without flying particles,
+    // rapid white flashes, camera displacement, or expanding rings.
+    if(impact==='guard'){
+      c.strokeStyle=color;c.lineWidth=4;rim(c,r,0,-1.18,1.18,.62,.75);
+    }else{
+      c.fillStyle=color;diamond(c,0,0,13,8);
+      c.strokeStyle=color;c.lineWidth=3;rim(c,r,-.33,-1.04,1.04,.83,.63);
+    }
+    c.restore();return true;
+  }
+  const boost=impact==='super'||impact==='counter'||impact==='heavy';
+  let tilt=shot.path==='rise'?-.78:shot.path==='sweep'?.18:shot.path==='kick'?-.24:-.13;
+  if(impact==='guard'){
+    // The defense silhouette faces the blow; fragments travel back at the attacker.
+    c.strokeStyle='#173552';c.lineWidth=10.2*(1-.6*u);
+    rim(c,r,0,-1.13,1.13,.55,.82);
+    c.strokeStyle=color;c.lineWidth=4.5*(1-.6*u);
+    rim(c,r,0,-1.13,1.13,.55,.82);
+    c.strokeStyle=core;c.lineWidth=1.9;
+    rim(c,r*.78,0,-.88,.77,.55,.82);
+    c.fillStyle=color;
+    for(const y of [-.55,.55])diamond(c,r*.39,y*r,5.5,3.3);
+    c.restore();return true;
+  }
+  if(impact==='throw'||impact==='clash'){
+    c.strokeStyle=color;c.lineWidth=(impact==='clash'?5:4)*(1-.52*u);
+    const a=impact==='throw'?-1.07+u*.6:-.63;
+    rim(c,r,0,a,a+1.32,.99,.52);
+    rim(c,r,0,a+Math.PI,a+Math.PI+1.32,.99,.52);
+    c.strokeStyle=core;c.lineWidth=1.5;
+    rim(c,r*.82,-.35,a+.27,a+.82,.99,.52);
+    rim(c,r*.82,-.35,a+Math.PI+.27,a+Math.PI+.82,.99,.52);
+  }else{
+    // Ink-colored cut beneath the luminous edges means the symbol reads
+    // against both sunrise and wet neon without covering the fighter.
+    const reserve=c.globalAlpha;
+    c.rotate(tilt);
+    if(boost){
+      c.globalAlpha=reserve*.77;
+      c.strokeStyle='#37202d';c.lineWidth=8*(1-.55*u);
+      rim(c,r,-.15,-1.58,.71,1.04,.54);
+      c.strokeStyle=color;c.lineWidth=4.8*(1-.55*u);
+      rim(c,r,-.15,-1.58,.71,1.04,.54);
+      c.strokeStyle=core;c.lineWidth=1.55;
+      rim(c,r*.89,-.15,-1.43,.36,1.07,.53);
+      if(impact==='super'){
+        c.strokeStyle=color;c.lineWidth=2.1;
+        rim(c,r*1.09,-.15,-1.12,.42,1.04,.54);
+        rim(c,r*.98,-.15,1.95,3.4,1.04,.54);
+      }
+    }
+    const scores=impact==='counter'?[-2.5,-.91,.64,2.09]:slashAngles;
+    const count=impact==='counter'?4:impact==='super'?10:impact==='heavy'?8:5;
+    for(let i=0;i<count;i++){
+      const j=jitter(shot.seed|0,i+48);
+      const from=r*(.22+j*.38),to=r*(.72+j*.53)*(boost?1.16:1);
+      c.globalAlpha=reserve*(.68+j*.32);c.fillStyle=color;
+      streak(c,scores[i],from,to,(boost?5.8:3.3)*(1-.64*u)*(j+.54));
+      if(i%2===0){
+        c.fillStyle=core;streak(c,scores[i],from,to*.84,(boost?1.9:1.4)*(1-.4*u));
+      }
+    }
+    c.rotate(-tilt);
+    c.globalAlpha=reserve;
+    if(impact==='super'&&ornament)ornament(c,shot,f);
+  }
+  c.fillStyle=color;
+  diamond(c,0,0,(boost?19:13)*(1-.55*u),(boost?11:7)*(1-.52*u));
+  c.fillStyle=core;
+  diamond(c,0,0,(boost?11:7)*(1-.6*u),(boost?6:4)*(1-.56*u));
+  c.restore();return true;
+}
+export function drawImpactParticle(c,p){
+  const u=unit(p.age/p.life),dx=p.vx*.84,dy=p.vy*.84;
+  c.globalAlpha=(1-u)**1.7;c.fillStyle=p.color;
+  c.beginPath();
+  c.moveTo(p.x-p.size,p.y+p.size*.7);c.lineTo(p.x+p.size,p.y-p.size*.7);
+  c.lineTo(p.x-dx,p.y-dy);c.closePath();c.fill();
+}
+
+// Contact data for a baked Vesper kick is an art marker, not a collision test.
+// No live joints are needed and an estimated marker is never used for a whiff,
+// an unrelated clip, or a late, already-separated blow.
+export function bakedImpactAnchor(shot,fighters,motions,ground){
+  if(!shot||shot.projectile!=null&&shot.projectile!==false||
+    !['hit','block'].includes(shot.contact||shot.kind)||!['kick','punch','heavy'].includes(shot.move)||shot.age>5)return null;
+  const a=fighters[shot.owner],b=fighters[shot.target],cell=motions[shot.owner];
+  if(!a||!b||!cell?.baked||a.action?.name!==shot.move)return null;
+  const kick=shot.move==='kick';
+  if(!kick&&cell.clip!=='punch')return null;
+  const [x0,y0]=cell.rect?.tip??[];
+  if(!Number.isFinite(x0)||!Number.isFinite(y0))return null;
+  const dir=a.facing<0?-1:1,raw=a.x+dir*x0,height=(a.y||0)+y0,y=ground-height;
+  if(Math.abs(raw-shot.x)>(kick?82:144)||Math.abs(y-shot.y)>(kick?112:182))return null;
+  if(kick&&(raw-b.x)*dir>44)return null;
+  // A hand may extend past a pressed-up opponent. Keep sparks on the
+  // near edge rather than appearing on the far side of their torso.
+  const x=!kick&&(raw-b.x)*dir>18?b.x-dir*15:raw;
+  return {x,y,height,z:shot.owner===0?-2:2,strike:kick?'kick':'punch',source:'baked'};
+}

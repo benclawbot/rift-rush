@@ -22,3 +22,8 @@ and Sharp installed, run `node scripts/vesper-baked/bake.cjs` (set
 `CHROMIUM` if using a separately installed Chromium), then run
 `node scripts/vesper-baked/compact.cjs`. Keep the manifest and only its
 listed atlas pages together with `fallback.webp`.
+
+The current comparison also includes a blocked kick, a clean jab, a heavy
+counter and a received throw. **Hit effects on/off** changes presentation
+only; both settings replay the same live game events. The FX-off view is
+still useful for checking the animation by itself.
