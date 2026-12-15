@@ -3,7 +3,7 @@ import {MAX_IMPACT_PARTICLES,MAX_IMPACT_SHOTS,impactProfile,impactParticle,drawI
 import {drawVesperFinisher} from './vesper-impact-art.js';
 import {cutStage, cutStageBackdrop, drawStageBackdrop, depthForFrame, drawDepthPlates, drawStageLights} from './stage-depth.js';
 import {StageGrounding} from './stage-grounding.js';
-import {drawSignatureFx} from './signature-fx.js';
+import {SignatureTimeline,drawSignatureFx,drawSignatureProjectile,isSignatureHit,drawSignatureContactCore} from './signature-fx.js';
 import {warmRoster,matchFrameStatus,rosterFrame,drawRosterFrame,contactFeet} from './roster-frames.js';
 import {renderHeight} from './fighter-proportions.js';
 import {roster,stages} from './catalog.js';
@@ -181,10 +181,12 @@ export class Arena {
     if(this.stage!==stage){this.plates=null;this.worldBackdrop=null;}
     this.cameraFrame=null;this.reactions=[null,null];this.landings=[-999,-999];this.warnings=[null,null];
     this.stage=stage;this.fighters=null;this.shots=[];this.combos=[null,null];this.sparks=[];
+    this.signature=new SignatureTimeline();
     this.jolt={tick:0,strength:0,direction:1};this.clock=0;this.superFx=null;this.trails=[[],[]];this.gauges=[newGauge(),newGauge()];this.flinch=[0,0];this.trainingDamage=0;this.chain=0;this.chainTimer=0;
   }
   tick(){
     this.clock++;
+    this.signature.advance();
     if(this.chainTimer>0 && --this.chainTimer===0)this.chain=0;
     this.shots=this.shots.filter(p=>++p.age<p.life);
     this.sparks=this.sparks.filter(p=>{
@@ -230,6 +232,7 @@ export class Arena {
           e.move==='sweep'?'sweep':e.move==='uppercut'?'rise':null,
         seed:this.clock*13+Math.round(x+y)+(owner??0)*109};
       this.shots.push(shot);
+      this.signature.land(shot,this.clock,ground,{quality:this.three?.quality??'low',reduced:this.reduce?.matches??false});
       if(this.shots.length>MAX_IMPACT_SHOTS)this.shots.shift();
       if(!this.reduce?.matches){
         const count=Math.min(fx.count,MAX_IMPACT_PARTICLES-this.sparks.length);
@@ -324,36 +327,21 @@ export class Arena {
     c.fillStyle=gradient(c,0,550,0,723,'#04041100','#050311a8');c.fillRect(-20,550,1320,196);
     if(!reduced)this.atmosphere(c,depth);
     c.translate(frame.x,frame.y);c.scale(frame.scale,frame.scale);
-    const superVeil=()=>{
-      if(!this.superFx||reduced)return;
-      const s=this.superFx,v=Math.min(1,(34-s.age)/20);
-      c.save();c.globalAlpha=v*.29;c.fillStyle='#060316ae';c.fillRect(-180,-140,1640,1000);
-      c.translate(s.x,ground-s.y);c.rotate(-t*.008);
-      for(let i=0;i<18;i++){
-        c.rotate(TAU/18);poly(c,[85+(i*41)%210,0,1450,-(i%4)*22-8,1420,12],s.col+'55');
-      }
-      glow(c,0,0,274,s.col+'cf');c.restore();
-    };
+    const fxBudget={quality:this.three?.quality??'low',reduced};
+    for(let i=0;i<fighters.length;i++)this.signature.observe(i,fighters[i],motions[i],t,ground,fxBudget);
     const rendered3D=!!layer;
     if(layer){
       const w=this.three.paddedWidth,h=this.three.paddedHeight;
       c.drawImage(layer,((1280-w)/2-frame.x)/frame.scale,((720-h)/2-frame.y)/frame.scale,w/frame.scale,h/frame.scale);
     }
-    superVeil();
-    if(rendered3D){
-      for(let i=0;i<fighters.length;i++){
-        const f=fighters[i];
-        c.save();c.translate(f.x,ground-f.y);c.scale(f.facing,1);
-        drawSignatureFx(c,f,motions[i],t/60);c.restore();
-      }
-    }else{
+    if(!rendered3D){
       for(let i=0;i<fighters.length;i++)this.grounding.draw(c,this.stage,fighters[i],motions[i],ground,t,reduced);
       fighters.forEach((f,i)=>contactShadow(c,f,motions[i]));
       for(const i of (fighters[0].action?[1,0]:[0,1])){
-        const f=fighters[i],color=roster[f.id].color;
+        const f=fighters[i];
         if(this.trails[i].at(-1)?.stamp!==t){
           this.trails[i]=this.trails[i].filter(v=>v.stamp>t-7);
-          if(['special','super','dash'].includes(f.pose)&&t%2===0)this.trails[i].push({...f,action:f.action && {...f.action},stamp:t});
+          if(!reduced&&f.pose==='dash'&&t%2===0)this.trails[i].push({...f,stamp:t});
         }
         for(const ghost of this.trails[i]){
           if(ghost.stamp===t)continue;
@@ -361,25 +349,23 @@ export class Arena {
           drawRosterFrame(c,rosterFrame(ghost,ghost.stamp/60,fighters[1-i],{portraits:this.portraits,reduced}),ghost.alt);
           c.restore();
         }
-        if(f.pose==='super'||f.pose==='special')glow(c,f.x,ground-f.y-renderHeight(139),150,color+'43');
         c.save();c.translate(f.x,ground-f.y);c.scale(f.facing,1);
         const grade=contactGrade(this.flinch[i],reduced);
         if(grade)c.filter='brightness('+grade.brightness.toFixed(3)+') saturate('+grade.saturation.toFixed(3)+')';
         drawRosterFrame(c,motions[i],f.alt);
-        c.filter='none';drawSignatureFx(c,f,motions[i],t/60);c.restore();
+        c.restore();
       }
     }
-    for(const p of battle.projectiles){
-      c.save();c.translate(p.x,ground-p.y-projectileLift);c.scale(p.facing,1);
-      const r=p.super?86:39, color=roster[p.fighterId].color;
-      glow(c,0,0,r*2.3,color);
-      for(let j=0;j<8;j++){
-        const dy=Math.sin(t*.32+j*3)*r*.72;
-        poly(c,[0,dy-r*.25,-r*(2.5+Math.cos(t*.4+j*3)),dy*1.1,5,dy+r*.25],j%2?color:'#ffcd29');
-      }
-      ellipse(c,0,0,r*1.12,r,color);ellipse(c,4,0,r*.88,r*.83,'#ffdf68');ellipse(c,7,0,r*.6,r*.64,'#fffee1');
-      c.rotate(t*.3);c.strokeStyle='#fff7ad';c.lineWidth=5;c.beginPath();c.ellipse(0,0,r*1.3,r*.8,0,.6,4.4);c.stroke();c.restore();
+    // The same camera-space passes are used in WebGL and Canvas: charge touches
+    // the caster, projectile travels in the world, and release persists in place.
+    for(let i=0;i<fighters.length;i++){
+      const f=fighters[i];
+      c.save();c.translate(f.x,ground-f.y);c.scale(f.facing,1);
+      drawSignatureFx(c,f,motions[i],t/60,fxBudget);
+      c.restore();
     }
+    for(const p of battle.projectiles)drawSignatureProjectile(c,p,t,ground-p.y-projectileLift,fxBudget);
+    this.signature.draw(c,fxBudget);
     this.drawEffects(c);
     // Beginner opponents advertise their decision before the actual active
     // frames. Keep the cue close to the body so it can't be confused with HUD.
@@ -436,7 +422,8 @@ export class Arena {
     const reduced=this.reduce?.matches??false;
     for(const p of this.shots){
       if(p.type==='burst'){
-        drawImpact(c,p,reduced,drawVesperFinisher);
+        if(isSignatureHit(p))drawSignatureContactCore(c,p,reduced);
+        else drawImpact(c,p,reduced,drawVesperFinisher);
         continue;
       }
       if(!reduced&&p.age<p.life){

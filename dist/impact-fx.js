@@ -51,6 +51,59 @@ function streak(c,theta,from,to,halfWidth){
   c.lineTo(from*x+gx,from*y+gy);c.lineTo(from*x*.65,from*y*.65);c.closePath();c.fill();
 }
 const slashAngles=[-1.12,-.72,-.39,-.05,.31,.65,1.11,2.51,3.34,3.87];
+// Painted contact cells advect away from the blow: a small hot origin,
+// irregular torn streaks, then cooler vapor. The silhouette never repeats a ring.
+function paintedBlow(c,shot,f,tilt){
+  const {u,r}=f,{impact,color,core}=shot;
+  const heavy=impact!=='hit', counter=impact==='counter', base=c.globalAlpha;
+  const n=counter?12:heavy?10:6, cooler=shot.path==='kick'||shot.path==='sweep';
+  c.rotate(tilt);
+  const plume=1-(1-u)*(1-u);
+  if(u>.06){
+    c.globalAlpha=base*(.22+.24*Math.sin(Math.PI*u));
+    const drift=r*(.32+plume*.46);
+    const mist=c.createLinearGradient(-r*.44,0,r*1.35,0);
+    mist.addColorStop(0,'#b6a4b000');mist.addColorStop(.33,cooler?'#dfdcf499':'#cc9b8a88');mist.addColorStop(1,'#b6a4b000');
+    c.fillStyle=mist;
+    for(let i=0;i<(heavy?4:2);i++){
+      const z=jitter(shot.seed|0,113+i);
+      const y=(i-(heavy?1.5:.5))*r*.24;
+      c.beginPath();c.moveTo(-r*.4,y*.3);
+      c.bezierCurveTo(drift*.46,y-r*(.24+z*.23),drift*.9,y+r*.14,drift*1.72,y-r*.25);
+      c.bezierCurveTo(drift*1.08,y+r*(.24+z*.21),drift*.38,y+r*.11,-r*.4,y*.3);
+      c.fill();
+    }
+  }
+  const head=c.createRadialGradient(0,0,0,0,0,r*.61);
+  head.addColorStop(0,core);head.addColorStop(.24,core);head.addColorStop(.58,color+'cb');head.addColorStop(1,color+'00');
+  c.globalAlpha=base*(1-u)**2*.86;
+  c.fillStyle=head;c.fillRect(-r*.62,-r*.62,r*1.24,r*1.24);
+  const spray=c.createLinearGradient(-r*.35,0,r*1.56,0);
+  spray.addColorStop(0,'#5127365a');spray.addColorStop(.25,core);spray.addColorStop(.52,color);spray.addColorStop(1,color+'12');
+  c.fillStyle=spray;
+  for(let i=0;i<n;i++){
+    const a=jitter(shot.seed|0,i+80), b=jitter(shot.seed|0,i+103), d=jitter(shot.seed|0,i+140);
+    const angle=(i/(n-1)-.5)*(counter?3.17:heavy?2.44:1.96)+(a-.5)*.31;
+    const x=Math.cos(angle),y=Math.sin(angle), length=r*(.38+.81*b)*(heavy?1.23:1);
+    const start=r*(.01+u*.67)*(.49+d*.73), end=start+length*(.9-.39*plume);
+    const fat=(2.7+a*7)*(heavy?1.24:1)*(.9-.6*u), k=(b-.48)*length*.48;
+    c.globalAlpha=base*(.55+.43*d)*(1-u*.49);
+    c.beginPath();c.moveTo(start*x+fat*y,start*y-fat*x);
+    c.bezierCurveTo(end*x*.70+fat*y,end*y*.70-fat*x,end*x-y*k,end*y+x*k,end*x,end*y);
+    c.quadraticCurveTo(end*x*.74-y*fat*1.6,end*y*.74+x*fat*1.6,start*x,start*y);
+    c.closePath();c.fill();
+    if(i%3===0 && u<.65){
+      c.globalAlpha=base*.62*(1-u);c.fillStyle=core;
+      streak(c,angle,start*.78,end*.7,Math.max(.75,fat*.18));
+      c.fillStyle=spray;
+    }
+  }
+  if(u<.39){
+    c.globalAlpha=base*(1-u*.94);c.fillStyle=core;
+    diamond(c,1,0,(heavy?14:9)*(1-u),(heavy?6:4)*(1-u));
+  }
+}
+
 export function drawImpact(c,shot,reduced=false,ornament=null){
   const f=impactFrame(shot,reduced);
   if(!f)return false;
@@ -81,6 +134,10 @@ export function drawImpact(c,shot,reduced=false,ornament=null){
     rim(c,r*.78,0,-.88,.77,.55,.82);
     c.fillStyle=color;
     for(const y of [-.55,.55])diamond(c,r*.39,y*r,5.5,3.3);
+    c.restore();return true;
+  }
+  if(impact==='hit'||impact==='heavy'||impact==='counter'){
+    paintedBlow(c,shot,f,tilt);
     c.restore();return true;
   }
   if(impact==='throw'||impact==='clash'){

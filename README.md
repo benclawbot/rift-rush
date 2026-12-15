@@ -84,6 +84,7 @@ The camera moves in the 3D scene itself while keeping effects anchored to combat
 - All models, stages, effects and costumes are original. No reference game footage, characters, branding or code ship with the build.
 
 #### Fight presentation
+[Signature move reel](https://rift-rush.benclawbot.chatgpt.site/signature-gallery.html): replay all four supers with the actual game renderer, at full or half speed.
 
 Fighter frames are selected deterministically from the combat clock and reverse with the simulator’s facing rules. Opening and knockout cues stay clear of the fight, and the camera makes room for high attacks and landings. In **Options**, the graphics status distinguishes WebGL 3D from Canvas compatibility mode and shows why a fallback happened when known. Browser hardware support still controls which mode is available.
 

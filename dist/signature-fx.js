@@ -1,96 +1,190 @@
-const PALETTES=[
-  ['#ff773e','#ffbf66','#fff5c1'],
-  ['#f152aa','#f59ed4','#fff1f9'],
-  ['#d9984b','#ffd06c','#fff1b6'],
-  ['#38cab9','#6aeee5','#d9fff9'],
-];
-const TAU=Math.PI*2;
-const clamp=(x)=>Math.max(0,Math.min(1,x));
+import {drawSignatureArt} from './signature-art.js';
 
-// One presentation envelope per strike. A second or third hit in the same
-// special lights on its own frame, never on a generic percentage of the move.
+const PALETTES=[
+  ['#fd4c23','#ffad57','#fff1ca'],
+  ['#d83d8f','#fb9dd2','#fff0fd'],
+  ['#c57432','#ffc573','#fff0d3'],
+  ['#159192','#72f1e9','#e3fffa'],
+];
+const FALLBACK_MARKS=[[93,-225],[76,-151],[105,-42],[120,-188]];
+const tau=Math.PI*2;
+const unit=x=>Math.max(0,Math.min(1,x));
+const isSignature=a=>a&&['special','super'].includes(a.move?.pose)&&a.move?.strikes?.length&&Number.isFinite(a.frame);
+const CAP=4;
+const MOVES=new Set(['riftBurst','riftStorm','afterimage','neonCyclone','faultLine','faultBreaker','mirageStep','phantomRush']);
+const FLAMES=new Set(['riftBurst','riftStorm']);
+export const isSignatureHit=e=>(e.contact??e.type)==='hit'&&MOVES.has(e.move);
+const COST={low:16,medium:23,high:28};
+
+// Stable envelope for UI/tests and the fighter-ground charge layer. Actual
+// emitted marks also live on a fixed-tick timeline independent of culling.
 export function signatureEnvelope(action){
-  if(!action||!['special','super'].includes(action.move?.pose)||!action.move?.strikes?.length||
-    !Number.isFinite(action.frame)) return {charge:0,pulse:0};
+  if(!isSignature(action))return {charge:0,pulse:0};
   const frame=action.frame;
-  const first=action.move.strikes[0].frame;
-  const charge=frame<first ? Math.sin(Math.PI*.5*clamp((frame-first+9)/9)) : 0;
-  const pulse=Math.max(0,...action.move.strikes.map(({frame:hit})=>{
-    const offset=frame-hit;
-    return offset<0?0:(1-clamp(offset/11))**1.7;
-  }));
+  const first=action.move.projectile??action.move.strikes[0].frame;
+  const charge=frame<first?Math.sin(Math.PI*.5*unit((frame-first+9)/9)):0;
+  let pulse=0;
+  for(const {frame:key} of action.move.strikes){
+    const a=frame-key;
+    if(a>=0)pulse=Math.max(pulse,(1-unit(a/11))**1.7);
+  }
   return {charge,pulse};
 }
-
-function ellipse(g,x,y,rx,ry){
-  g.beginPath();
-  g.ellipse(x,y,rx,ry,0,0,TAU);
+function mark(id,cell){
+  const [x,y]=cell?.rect?.contact??[];
+  return Number.isFinite(x)&&Number.isFinite(y)?[Math.max(-20,Math.min(240,x)),-Math.max(0,Math.min(420,y))]:FALLBACK_MARKS[id];
 }
-function taperedArc(g,x,y,rx,ry,angle,a,b,width,col){
-  g.save();
-  g.translate(x,y);g.rotate(angle);
-  g.beginPath();g.ellipse(0,0,rx,ry,0,a,b);
-  g.ellipse(0,0,rx-width*.7,ry-width,0,b,a,true);
-  g.closePath();g.fillStyle=col;g.fill();g.restore();
+function diamond(c,x,y,w,h){
+  c.beginPath();c.moveTo(x-w,y);c.lineTo(x,y-h);c.lineTo(x+w,y);c.lineTo(x,y+h);c.closePath();c.fill();
 }
-function shards(g,x,y,count,phase,reach,color){
-  g.fillStyle=color;
-  for(let i=0;i<count;i++){
-    const a=i*2.39996+phase,length=reach*(.47+(i*47%73)/155);
-    const dx=Math.cos(a),dy=Math.sin(a)*.63;
-    const x0=x+dx*length,y0=y+dy*length;
-    g.beginPath();g.moveTo(x0,y0);
-    g.lineTo(x0+dx*(10+i%3*5)-dy*1.5,y0+dy*(10+i%3*5)+dx*1.5);
-    g.lineTo(x0+dy*1.5,y0-dx*1.5);g.closePath();g.fill();
+const hash=(s)=>Math.abs(Math.sin(s*4.417+.64))*1;
+export class SignatureTimeline{
+  constructor(){this.cues=[];this.action=[null,null];this.frame=[-1,-1];}
+  advance(){
+    // One capped collection persists through hitstop and attack cancels.
+    let j=0;
+    for(const cue of this.cues)if(++cue.age<cue.life)this.cues[j++]=cue;
+    this.cues.length=j;
   }
-}
-
-export function drawSignatureFx(g,f,motion,time){
-  const id=f.id, action=f.action;
-  if(!action||!PALETTES[id])return;
-  const {charge,pulse}=signatureEnvelope(action);
-  if(charge<.01&&pulse<.01)return;
-  const grip=motion.rect?.contact??motion.rect?.tip;
-  if(!grip)return;
-  const x=grip[0],y=-grip[1];
-  const [dark,lit,core]=PALETTES[id], reach=action.move.pose==='super'?1.22:1;
-  g.save();
-  if(charge>.025&&id!==2){
-    g.globalAlpha=charge*.54;
-    const radius=(8+12*charge)*reach;
-    ellipse(g,x,y,radius,radius*.56);g.fillStyle=dark;g.fill();
-    shards(g,x,y,4,time*2,14+charge*12,lit);
-  }
-  if(pulse>.01){
-    const drift=(1-pulse)*26;
-    if(id===0){
-      g.globalAlpha=pulse*.78;
-      taperedArc(g,x+20,y,49*reach+drift,27+drift*.65,-.12,-2.5,.3,8,dark);
-      taperedArc(g,x+17,y,43*reach+drift,22+drift*.65,-.12,-2.2,.15,3,core);
-      shards(g,x+24,y,8,.3+time*2,21+drift,lit);
-    }else if(id===1){
-      g.globalAlpha=pulse*.74;
-      const a=(motion.footTilt||0)*.8-.22;
-      taperedArc(g,x-33,y+9,96*reach+drift,49+drift*.4,a,-1.63,.77,13,dark);
-      taperedArc(g,x-28,y+7,90*reach+drift,45+drift*.4,a,-1.43,.51,4,core);
-      shards(g,x+27,y,6,time*3,23+drift,lit);
-    }else if(id===2){
-      const r=(99+drift*2.8)*reach;
-      g.globalAlpha=pulse*.55;
-      taperedArc(g,x*.46,-2,r,20+drift*.32,0,.05,3.08,8,dark);
-      taperedArc(g,x*.46,-2,r-8,16+drift*.28,0,.09,3.02,3.5,lit);
-      g.globalAlpha=pulse*.7;
-      shards(g,x+29,y+14,9,time*1.3,33+drift,core);
-    }else{
-      g.globalAlpha=pulse*.78;
-      for(let i=0;i<3;i++){
-        const stroke=x-94-i*27-drift,level=y+14+i*22;
-        g.beginPath();g.moveTo(stroke,level+12);
-        g.lineTo(stroke+166,level-13);g.lineTo(stroke+43,level+3);
-        g.closePath();g.fillStyle=i===0?core:i===1?lit:dark;g.fill();
-      }
-      shards(g,x+10,y,7,time*2,20+drift,lit);
+  observe(slot,f,cell,tick,ground,{quality='medium',reduced=false}={}){
+    const a=f?.action;
+    if(!isSignature(a)||!PALETTES[f.id]){
+      this.action[slot]=null;this.frame[slot]=-1;return;
+    }
+    const same=this.action[slot]===a,last=same?this.frame[slot]:-1;
+    this.action[slot]=a;this.frame[slot]=a.frame;
+    if(last>=a.frame)return;
+    const powerful=a.move.pose==='super',launch=a.move.projectile;
+    // Projectile launch and melee strikes remain distinct. A later impact
+    // uses the existing combat event FX; there is no fabricated second hit.
+    const beats=Number.isFinite(launch)?[{frame:launch}]:a.move.strikes;
+    for(const {frame} of beats){
+      if(frame<=last||frame>a.frame)continue;
+      const gap=a.frame-frame, life=reduced?9:(COST[quality]??COST.medium)+(powerful?4:0);
+      if(gap>=life)continue;
+      const [lx,ly]=mark(f.id,cell);
+      const dir=(a.facing??f.facing)<0?-1:1;
+      const launchMark=Number.isFinite(launch);
+      // Start on the committed boot/hand if the asset supplies its mark.
+      // At a cast launch, the curtain is placed between the caster and
+      // projectile, without tracing a floating hit marker on the opponent.
+      const x=f.x+dir*(launchMark?90:lx), y=ground-(f.y||0)+(launchMark?-146:ly);
+      const cue={id:f.id,name:a.name,kind:'release',super:powerful,age:gap,life,
+        x,y,groundY:ground,facing:dir,seed:tick*13+slot*573,airborne:!f.grounded,
+        intensity:powerful?1:.76};
+      if(this.cues.length>=CAP)this.cues.shift();
+      this.cues.push(cue);
     }
   }
-  g.restore();
+  land(shot,tick,ground,{quality='medium',reduced=false}={}){
+    // A returned projectile may hit hundreds of units away, long after its
+    // casting frames. Land from the confirmed contact, never caster position.
+    if(reduced||!isSignatureHit(shot)||shot.projectile==null||shot.projectile===false||!FLAMES.has(shot.move))return false;
+    if(this.cues.length>=CAP)this.cues.shift();
+    const powerful=shot.move==='riftStorm';
+    this.cues.push({id:0,name:shot.move,kind:'release',origin:'contact',super:powerful,age:0,
+      life:(COST[quality]??COST.medium)+(powerful?3:0),
+      x:shot.x,y:shot.y,groundY:ground,facing:shot.direction,seed:tick*17+905,airborne:true,
+      intensity:powerful?1:.9});
+    return true;
+  }
+  draw(c,{quality='medium',reduced=false}={}){
+    for(const cue of this.cues){
+      if(reduced){
+        if(cue.origin==='contact')continue; // reduced contact already has its compact hit mark
+        // Persist a single understated mark; no screen veil, shake, sparks
+        // train or expansion when the OS asks for reduced motion.
+        if(cue.age>=9)continue;
+        c.save();c.globalAlpha*=.69*(1-cue.age/9);
+        c.fillStyle=PALETTES[cue.id][1];diamond(c,cue.x,cue.y,16,9);
+        c.restore();continue;
+      }
+      drawSignatureArt(c,{...cue,quality,reduced:false});
+    }
+  }
+}
+
+export function drawSignatureFx(c,f,cell,time,{reduced=false,quality='medium'}={}){
+  if(reduced||!PALETTES[f.id]||!isSignature(f.action))return;
+  const {charge}=signatureEnvelope(f.action);
+  if(charge<.01)return;
+  const [x0,y0]=mark(f.id,cell),[dark,lit,core]=PALETTES[f.id],base=c.globalAlpha;
+  // Distinct silhouettes in the anticipation: Kai flame, Vesper crystal,
+  // Onyx planted fissure, Rei side-cut wind. All converge before the release.
+  const x=x0,y=f.id===2?-18:Math.min(-94,y0),p=f.action.frame;
+  const strength=f.action.move?.pose==='super'?1:.74;
+  c.save();c.translate(x,y);
+  c.globalAlpha=base*charge*strength*.62;
+  c.lineCap='round';c.lineJoin='round';c.strokeStyle=dark;c.lineWidth=4;
+  const r=16+charge*21;
+  if(f.id===0){
+    c.fillStyle=dark;
+    c.beginPath();c.moveTo(-r*.48,r*.55);c.quadraticCurveTo(-r*.67,-r*.18,4,-r*1.23);
+    c.quadraticCurveTo(2,-r*.40,r*.55,r*.42);c.quadraticCurveTo(3,r*.8,-r*.48,r*.55);c.fill();
+    c.fillStyle=core;diamond(c,1,-4,8*charge,r*.52);
+  }else if(f.id===1){
+    c.strokeStyle=lit;c.rotate(-.25+charge*.35);c.fillStyle=dark;
+    diamond(c,0,0,r*.58,r*.75);
+    c.fillStyle=core;diamond(c,0,0,r*.24,r*.54);
+  }else if(f.id===2){
+    c.beginPath();c.moveTo(-r*1.7,10);c.lineTo(-r*.7,5);c.lineTo(-8,13);c.lineTo(r*.36,1);c.lineTo(r*1.9,8);c.stroke();
+    c.strokeStyle=lit;c.lineWidth=1.6;c.stroke();
+  }else{
+    c.strokeStyle=lit;c.lineWidth=2.5;c.beginPath();
+    c.moveTo(-r*1.38,r*.35);c.quadraticCurveTo(0,-r*.38,r*1.10,r*.04);
+    c.moveTo(-r*.8,r*.57);c.quadraticCurveTo(r*.15,-r*.26,r*.97,r*.23);c.stroke();
+  }
+  if(quality!=='low'){
+    c.fillStyle=lit;
+    for(let i=0;i<5;i++){
+      const a=i*2.39996+p*.05, out=(1-charge*.64)*r*(1.1+hash(i+p*.2));
+      diamond(c,Math.cos(a)*out,Math.sin(a)*out*.7,2.2,1.4);
+    }
+  }
+  c.restore();
+}
+
+export function drawSignatureProjectile(c,p,t,ground,{quality='medium',reduced=false}={}){
+  const {facing=1}=p,isSuper=Boolean(p.super),r=isSuper?59:27; // sprite extent, not collision
+  const [dark,lit,core]=PALETTES[p.fighterId]||PALETTES[0];
+  c.save();c.translate(p.x,ground);c.scale(facing<0?-1:1,1);
+  const base=c.globalAlpha;
+  c.fillStyle=dark;c.globalAlpha=base*.72;
+  c.beginPath();c.moveTo(-r*2.25,0);c.bezierCurveTo(-r,-r*.58,r*.39,-r*.81,r*.9,-r*.15);
+  c.quadraticCurveTo(r*1.22,r*.36,r*.35,r*.59);
+  c.quadraticCurveTo(-r*.81,r*.59,-r*2.25,0);c.fill();
+  c.fillStyle=lit;c.globalAlpha=base*.9;
+  c.beginPath();c.moveTo(-r*1.55,r*.02);c.quadraticCurveTo(-r*.18,-r*.71,r*.64,-r*.32);
+  c.quadraticCurveTo(r*.98,r*.15,r*.43,r*.42);c.quadraticCurveTo(-r*.35,r*.27,-r*1.55,r*.02);c.fill();
+  c.fillStyle=core;c.globalAlpha=base*.9;diamond(c,r*.31,-r*.05,r*.44,r*.27);
+  if(!reduced&&quality!=='low'){
+    const limit=isSuper?8:5;
+    for(let i=0;i<limit;i++){
+      const u=((t*(i%2?.13:.08)+i*.41)%1);
+      const side=i%2?-1:1,x=-r*(.67+u*2.7),y=side*r*(.16+u*.48)*hash(i*73);
+      c.globalAlpha=base*.60*(1-u);c.fillStyle=i%3?lit:core;
+      diamond(c,x,y,3+r*.18*(1-u),1.2+r*.036*(1-u));
+    }
+  }
+  c.restore();
+}
+
+// Themed art creates the volume. Keep confirmed melee & projectile hit marks
+// tight around the actual touched point instead of layering another full arc.
+export function drawSignatureContactCore(c,shot,reduced=false){
+  if(!isSignatureHit(shot)||shot.age>=12)return false;
+  const [dark,lit,core]=PALETTES[shot.variant]??PALETTES[0],u=unit(shot.age/12),w=shot.heavy?26:20;
+  c.save();c.translate(shot.x,shot.y);c.scale(shot.direction<0?-1:1,1);
+  c.globalAlpha*=((1-u)**1.45);
+  c.fillStyle=lit;
+  if(reduced){diamond(c,0,0,12,7);c.restore();return true;}
+  if((shot.path==='rise'))c.rotate(-.85);
+  c.fillStyle=dark;diamond(c,0,0,w*.92,11*(1-u*.65));
+  c.fillStyle=lit;diamond(c,2,-1,w*.68,7.5*(1-u*.62));
+  c.fillStyle=core;diamond(c,1,-2,w*.37,4.5*(1-u*.69));
+  if(u<.42){
+    c.fillStyle=core;
+    diamond(c,w*.75,-8,4,1.5);diamond(c,-w*.58,6,3,1.4);
+  }
+  c.restore();return true;
 }
