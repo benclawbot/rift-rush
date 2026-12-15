@@ -127,7 +127,7 @@ export class Arena {
       const f=fighters[i],color=roster[f.id].color;
       if(this.trails[i].at(-1)?.stamp!==t){
         this.trails[i]=this.trails[i].filter(v=>v.stamp>t-7);
-        if(['special','super','dash'].includes(f.pose)&&t%2===0)this.trails[i].push({...f,stamp:t});
+        if(['special','super','dash'].includes(f.pose)&&t%2===0)this.trails[i].push({...f,action:f.action && {...f.action},stamp:t});
       }
       for(const ghost of this.trails[i]){
         if(ghost.stamp===t)continue;

@@ -3,6 +3,14 @@ const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const cc = (root, ...notes) => [root, notes];
 const volume = (value, current) => Number.isFinite(value) ? clamp(value, 0, 1) : current;
 
+// MintoDog, CC0. Each MP3 has 100 ms of wrapped audio at both ends so
+// decoder padding stays outside the loop. Periods are original PCM frames.
+const FIGHT_MUSIC = {
+  arena0: { file: "hard-battle-2", frames: 3931200 },
+  arena1: { file: "heavy-battle-2", frames: 3661492 },
+  arena2: { file: "hard-battle-1", frames: 3984565 },
+};
+
 const SCORES = {
   menu: {
     bpm: 115, swing: 0.11, cutoff: 930, lead: "triangle", color: 0.63, pad: true,
@@ -162,6 +170,8 @@ export class AudioEngine {
   constructor() {
     this.context = null;
     this.scene = "off";
+    this.fightBuffer = null;
+    this.fightOffset = 0;
     this.track = null;
     this.timer = null;
     this.musicVolume = 0.7;
@@ -201,6 +211,8 @@ export class AudioEngine {
     const next = has(SCORES, scene) ? scene : "off";
     if (this.scene === next) return;
     this.scene = next;
+    this.fightBuffer = null;
+    this.fightOffset = 0;
     this.startTrack();
   }
 
@@ -308,6 +320,9 @@ export class AudioEngine {
     if (document.hidden) {
       this.pendingEffect = null;
       this.announcement?.stop();
+      if (this.track?.source) {
+        this.fightOffset = (this.context.currentTime - this.track.origin) % this.track.period;
+      }
       this.stopTrack();
       this.suspend();
     } else {
@@ -321,9 +336,12 @@ export class AudioEngine {
       this.timer = null;
     }
     if (!this.track) return;
-    const { bus } = this.track;
+    const { bus, source, request, fallback } = this.track;
+    clearTimeout(fallback);
+    request?.abort();
     const now = this.context.currentTime;
     bus.gain.setTargetAtTime(0, now, 0.045);
+    source?.stop(now + 0.25);
     setTimeout(() => bus.disconnect(), 260);
     this.track = null;
   }
@@ -339,9 +357,60 @@ export class AudioEngine {
     bus.gain.setTargetAtTime(0.87, now, 0.045);
     duck.connect(bus);
     bus.connect(this.musicBus);
-    this.track = { bus, duck, score, step: 0, tick: 60 / score.bpm / 4, next: now + 0.027 };
+    const track = this.track = { bus, duck, score, step: 0, tick: 60 / score.bpm / 4 };
+    const music = FIGHT_MUSIC[this.scene];
+    if (!music) {
+      this.startSynth(track);
+      return;
+    }
+    // The opening round announcement covers the usual download. Keep the
+    // procedural score available on slow networks and if decoding fails.
+    track.fallback = setTimeout(() => this.startSynth(track), 1400);
+    this.playFightMusic(track, music);
+  }
+
+  startSynth(track) {
+    if (this.track !== track || this.timer !== null || track.source) return;
+    track.next = this.context.currentTime + 0.027;
     this.schedule();
     this.timer = setInterval(() => this.schedule(), 24);
+  }
+
+  async playFightMusic(track, { file, frames }) {
+    const ctx = this.context;
+    try {
+      if (!this.fightBuffer) {
+        const url = new URL(`./assets/music/${file}.mp3`, import.meta.url);
+        track.request = new AbortController();
+        const res = await fetch(url, { signal: track.request.signal });
+        if (!res.ok) throw new Error("Fight music unavailable");
+        const data = await res.arrayBuffer();
+        if (track !== this.track) return;
+        const buffer = await ctx.decodeAudioData(data);
+        // Decode cannot be aborted. Never revive a score after leaving a fight.
+        if (track !== this.track) return;
+        if (buffer.duration < 0.1 + frames / 44100) throw new Error("Incomplete fight music");
+        this.fightBuffer = buffer; // Keep only the current stage for tab resume.
+      }
+      const now = ctx.currentTime;
+      const source = ctx.createBufferSource();
+      source.buffer = this.fightBuffer;
+      source.loop = true;
+      source.loopStart = 0.1;
+      source.loopEnd = source.loopStart + frames / 44100;
+      const bus = ctx.createGain();
+      bus.gain.value = 0;
+      bus.gain.setTargetAtTime(0.75, now, 0.045);
+      source.connect(bus);
+      bus.connect(this.musicBus);
+      source.onended = () => source.disconnect();
+      source.start(now, source.loopStart + this.fightOffset);
+      this.stopTrack(); // Also fades any slow-network fallback underway.
+      this.track = { bus, source, origin: now - this.fightOffset, period: frames / 44100 };
+    } catch {
+      clearTimeout(track.fallback);
+      this.startSynth(track);
+    }
   }
 
   schedule() {

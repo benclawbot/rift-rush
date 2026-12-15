@@ -48,6 +48,12 @@ Walk into punching range and tap **J → K → L → U → Space** in Training. 
 
 Double-tap a direction to dash. Crouch and kick to sweep. Crouch and press Heavy to launch, then jump and kick for an air juggle. Throws beat guard at close range. Two simultaneous throws break the grab.
 
+## Art and soundtrack
+
+All four fighters use the facial artwork from their roster portraits directly in the arena. Their bodies remain articulated, with distinct movement and strike timing for each fighter. Combat rules and input timings are unchanged.
+
+The stages have separate stereo battle tracks by MintoDog: **Hard Battle 2** at Neon Heights, **Heavy Battle 2** at Ember Shrine, and **Hard Battle 1** at Storm Harbor. The fight tracks are bundled locally and licensed CC0. Menu music, fight announcements, and impact sounds are unchanged.
+
 ## Run locally
 
 The game uses native ES modules, Canvas 2D, and Web Audio. All art, fonts, and sounds ship with the game. No build step or install is required.
@@ -60,4 +66,4 @@ Open [localhost on port 3000](http://localhost:3000/). Run `npm test` with a cur
 
 ## Credits
 
-[Audio sources, artists, and licenses](CREDITS.md) cover Aimee Smith’s announcer recordings and Independent.nu’s hit sounds. Barlow and Barlow Condensed by Jeremy Tribby are included under the [SIL Open Font License](dist/assets/barlow-LICENSE.txt). The game uses original illustrations generated for Rift Rush, with code-drawn animated fighters and effects.
+[Audio sources, artists, and licenses](CREDITS.md) cover Aimee Smith’s announcer recordings and Independent.nu’s hit sounds. Barlow and Barlow Condensed by Jeremy Tribby are included under the [SIL Open Font License](dist/assets/barlow-LICENSE.txt). The game uses original illustrations generated for Rift Rush, with portrait-based fighter heads, code-drawn bodies, and animated effects.

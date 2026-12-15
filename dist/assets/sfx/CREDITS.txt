@@ -18,4 +18,18 @@ filtered, level-adjusted, and encoded them as mono MP3.
 https://opengameart.org/content/37-hitspunches
 https://creativecommons.org/publicdomain/zero/1.0/
 
-The music and synthesized cues are original to RIFT RUSH.
+Arena music by MintoDog
+CC0 1.0 Universal public domain dedication
+https://creativecommons.org/publicdomain/zero/1.0/
+https://opengameart.org/users/mintodog
+
+Neon Heights: Hard Battle 2
+https://opengameart.org/content/hard-battle-2
+Ember Shrine: Heavy Battle 2
+https://opengameart.org/content/heavy-battle-2
+Storm Harbor: Hard Battle 1
+https://opengameart.org/content/hard-battle-1
+
+Stereo VBR MP3 versions with 100 ms of wrapped audio at each end for looping.
+The menu, selection and fallback music and synthesized cues are original
+to RIFT RUSH.

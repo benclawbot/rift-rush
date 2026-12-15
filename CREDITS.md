@@ -27,4 +27,14 @@
 | `hit18.mp3.flac` | `block.mp3` |
 | `hit04.mp3.flac` | `throw.mp3` |
 
-The five music tracks, interface cues, and synthesized combat layers are original to RIFT RUSH. The bundled samples and deployment credits are in `dist/assets/sfx/`.
+## Arena music
+
+[MintoDog](https://opengameart.org/users/mintodog) released these three fight themes on OpenGameArt under [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). Each track was re-encoded as a stereo VBR MP3 with 100 ms of wraparound audio at each end to keep codec padding outside its loop. The files are bundled in `dist/assets/music/` and play from the game’s own host.
+
+| Stage | Track and source | Tempo |
+| --- | --- | --- |
+| Neon Heights | [Hard Battle 2](https://opengameart.org/content/hard-battle-2) | 140 BPM |
+| Ember Shrine | [Heavy Battle 2](https://opengameart.org/content/heavy-battle-2) | 185 BPM |
+| Storm Harbor | [Hard Battle 1](https://opengameart.org/content/hard-battle-1) | 170 BPM |
+
+The menu and selection music, fallback scores, interface cues, and synthesized combat layers are original to RIFT RUSH. The bundled samples and deployment credits are in `dist/assets/sfx/`.

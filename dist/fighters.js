@@ -1,4 +1,6 @@
 /* The rigs use ground-relative coordinates, with positive x toward the opponent. */
+import {isAttack, sampleMotion} from './motion.js';
+import {drawPortraitHead} from "./portrait-rig.js";
 const H = 0, C = 1, N = 2, FE = 3, FW = 4, E = 5, W = 6, FK = 7, FA = 8, K = 9, A = 10;
 const INK = '#100e1a';
 const P = [
@@ -52,169 +54,12 @@ function ellipse(g, x, y, rx, ry, c, outline, width = 2, angle = 0) {
     g.stroke();
   }
 }
-function mix(a, b, t) {
-  return a.map((v, i) => v + (b[i] - v) * t);
-}
 function eased(t) {
   t = Math.max(0, Math.min(t, 1));
   return t * t * (3 - 2 * t);
 }
 function point(x, y) { return [x, y]; }
-function offset(a, x, y) { return [a[0] + x, a[1] + y]; }
 function translate(g, p) { g.translate(p[0], p[1]); }
-const BASE = [[-8,-128],[6,-210],[21,-255],[47,-167],[91,-211],[-44,-169],[48,-202],[-41,-82],[-55,-17],[44,-74],[49,-17]];
-const STANCES = [
-  [[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0],[0,0]],
-  [[4,-8],[-4,-2],[-3,-2],[1,-10],[-3,-9],[-5,8],[-2,11],[4,0],[14,0],[-4,0],[2,0]],
-  [[-5,-7],[-6,-3],[-8,-4],[1,8],[6,1],[-11,-3],[0,-5],[-10,-3],[-12,0],[13,-1],[13,0]],
-  [[-12,13],[18,10],[16,8],[7,-4],[17,20],[5,12],[3,-1],[-14,8],[-15,0],[13,4],[13,0]],
-];
-
-const POSES = {
-  crouch: { H:[-16,-76], C:[-3,-149], N:[17,-187], FE:[48,-112], FW:[82,-143], E:[-38,-112], W:[59,-150], FK:[-62,-50], K:[66,-52] },
-  guard: { H:[-14,-128], C:[-6,-210], N:[7,-251], FE:[47,-179], FW:[66,-249], E:[-33,-170], W:[37,-237], K:[49,-72] },
-  lowguard: { H:[-21,-74], C:[-13,-142], N:[5,-181], FE:[39,-88], FW:[59,-162], E:[-40,-101], W:[29,-168], FK:[-70,-47], K:[64,-49] },
-  jump: { H:[-4,-133], C:[-8,-215], N:[13,-260], FE:[40,-163], FW:[80,-214], E:[-48,-162], W:[32,-198], FK:[-75,-93], FA:[-53,-34], K:[64,-113], A:[39,-61] },
-  dash: { H:[-30,-110], C:[28,-187], N:[60,-222], FE:[82,-162], FW:[90,-205], E:[-47,-181], W:[-84,-152], FK:[-87,-58], FA:[-121,-25], K:[54,-59], A:[48,-17] },
-  hurt: { H:[-12,-119], C:[-39,-195], N:[-52,-234], FE:[12,-170], FW:[50,-178], E:[-79,-164], W:[-64,-122], FK:[-35,-68], FA:[-66,-17], K:[54,-76], A:[50,-17] },
-  down: { H:[-13,-32], C:[-91,-54], N:[-135,-39], FE:[-106,-34], FW:[-149,-29], E:[-68,-28], W:[-24,-29], FK:[33,-45], FA:[77,-15], K:[48,-36], A:[111,-16] },
-  win: { H:[-4,-138], C:[-3,-222], N:[10,-269], FE:[51,-179], FW:[36,-151], E:[-63,-179], W:[-70,-249], FK:[-43,-80], FA:[-49,-17], K:[49,-81], A:[49,-17] },
-};
-const ATTACKS = {
-  punch: [
-    { H:[-25,-128], C:[-16,-205], N:[2,-247], E:[-81,-188], W:[-38,-211], FW:[62,-225] },
-    { H:[21,-124], C:[54,-205], N:[82,-244], E:[101,-205], W:[174,-209], FE:[91,-172], FW:[72,-198], FK:[-52,-79], FA:[-72,-17], K:[59,-72], A:[68,-17] },
-  ],
-  heavy: [
-    { H:[-30,-117], C:[-36,-197], N:[-20,-239], E:[-91,-199], W:[-111,-251], FE:[17,-162], FW:[53,-188] },
-    { H:[34,-121], C:[71,-197], N:[87,-236], E:[124,-197], W:[184,-183], FE:[97,-166], FW:[101,-208], FK:[-41,-69], FA:[-62,-17], K:[67,-68], A:[75,-17] },
-  ],
-  kick: [
-    { H:[-13,-131], C:[-25,-215], N:[-5,-253], E:[-62,-177], W:[-35,-210], FE:[20,-183], FW:[59,-216], K:[60,-141], A:[32,-94] },
-    { H:[14,-128], C:[-34,-211], N:[-31,-256], E:[-77,-177], W:[-98,-156], FE:[28,-174], FW:[45,-215], FK:[-22,-72], FA:[-39,-17], K:[101,-141], A:[169,-132] },
-  ],
-  sweep: [
-    { H:[-45,-76], C:[-82,-134], N:[-74,-172], E:[-108,-89], W:[-118,-45], FE:[-37,-97], FW:[-9,-121], FK:[-75,-42], FA:[-81,-17], K:[18,-57], A:[-2,-19] },
-    { H:[3,-65], C:[-65,-112], N:[-76,-161], E:[-107,-65], W:[-112,-42], FE:[-35,-69], FW:[10,-74], FK:[-35,-31], FA:[-71,-17], K:[91,-39], A:[161,-18] },
-  ],
-  uppercut: [
-    { H:[-32,-87], C:[-17,-150], N:[-1,-189], E:[-61,-108], W:[-21,-111], FE:[21,-117], FW:[52,-156], FK:[-64,-54], K:[52,-56] },
-    { H:[32,-151], C:[61,-228], N:[78,-273], E:[94,-263], W:[143,-326], FE:[84,-189], FW:[58,-182], FK:[-21,-85], FA:[-46,-22], K:[71,-96], A:[66,-27] },
-  ],
-  airkick: [
-    { H:[-9,-139], C:[-40,-214], N:[-23,-253], E:[-76,-187], W:[-61,-212], FE:[8,-186], FW:[47,-221], FK:[-66,-115], FA:[-79,-58], K:[51,-151], A:[14,-94] },
-    { H:[-2,-135], C:[-52,-199], N:[-52,-240], E:[-98,-185], W:[-132,-172], FE:[0,-176], FW:[45,-208], FK:[-51,-94], FA:[-103,-54], K:[82,-123], A:[161,-110] },
-  ],
-  throw: [
-    { H:[-20,-116], C:[-15,-194], N:[7,-236], E:[-51,-161], W:[4,-130], FE:[23,-151], FW:[52,-139] },
-    { H:[26,-124], C:[65,-199], N:[75,-238], E:[92,-162], W:[139,-181], FE:[111,-226], FW:[150,-210], FK:[-29,-73], FA:[-54,-17], K:[65,-66], A:[76,-17] },
-  ],
-};
-const SIGNATURES = [
-  {
-    special: {
-      ready:{ H:[-27,-103], C:[-17,-185], N:[-4,-225], E:[-71,-151], W:[-32,-130], FE:[23,-146], FW:[-11,-125], FK:[-58,-57], K:[56,-57] },
-      hits:[{ H:[20,-115], C:[39,-195], N:[56,-237], E:[47,-136], W:[104,-129], FE:[76,-167], FW:[104,-151], FK:[-45,-64], FA:[-70,-17], K:[65,-65], A:[67,-17] }],
-    },
-    super: {
-      ready:{ H:[-22,-96], C:[-28,-168], N:[-9,-210], E:[-84,-137], W:[-53,-115], FE:[17,-129], FW:[-22,-106], FK:[-62,-52], K:[54,-54] },
-      hits:[{ H:[29,-105], C:[49,-183], N:[65,-222], E:[59,-130], W:[136,-125], FE:[97,-151], FW:[139,-146], FK:[-48,-61], FA:[-90,-17], K:[78,-62], A:[88,-17] }],
-    },
-  },
-  {
-    special: {
-      ready:{ H:[-17,-124], C:[-20,-202], N:[-1,-245], E:[-75,-158], W:[-62,-116], FE:[23,-174], FW:[65,-180], K:[64,-123], A:[15,-65] },
-      breaks:[14,21],
-      tilt:[-.1,-.25,-.7],
-      hits:[
-        { H:[18,-116], C:[-35,-194], N:[-37,-235], E:[-85,-158], W:[-125,-135], FE:[12,-151], FW:[45,-194], FK:[-26,-54], FA:[-59,-17], K:[99,-92], A:[155,-78] },
-        { H:[23,-122], C:[-24,-207], N:[-18,-248], E:[-71,-167], W:[-104,-130], FE:[25,-179], FW:[58,-223], FK:[-16,-67], FA:[-53,-17], K:[111,-133], A:[167,-146] },
-        { H:[25,-130], C:[-21,-214], N:[-28,-253], E:[-66,-179], W:[-72,-136], FE:[30,-170], FW:[67,-188], FK:[-10,-72], FA:[-42,-17], K:[108,-171], A:[177,-198] },
-      ],
-    },
-    super: {
-      ready:{ H:[-30,-91], C:[-49,-172], N:[-29,-215], E:[-91,-136], W:[-67,-100], FE:[2,-140], FW:[45,-133], FK:[-68,-60], K:[61,-55] },
-      breaks:[19,24,29],
-      tilt:[-.35,-.1,-.45,-.7],
-      hits:[
-        { H:[27,-130], C:[-24,-212], N:[-35,-253], E:[-79,-173], W:[-124,-149], FE:[32,-187], FW:[61,-236], FK:[-9,-70], FA:[-48,-17], K:[113,-164], A:[177,-174] },
-        { H:[32,-124], C:[-44,-193], N:[-53,-235], E:[-108,-166], W:[-143,-145], FE:[11,-148], FW:[57,-188], FK:[-21,-85], FA:[-71,-37], K:[115,-110], A:[182,-103] },
-        { H:[38,-139], C:[-27,-215], N:[-29,-257], E:[-77,-169], W:[-121,-159], FE:[28,-181], FW:[59,-220], FK:[-21,-100], FA:[-66,-54], K:[116,-148], A:[181,-162] },
-        { H:[45,-155], C:[-15,-222], N:[-27,-265], E:[-65,-166], W:[-123,-145], FE:[32,-193], FW:[52,-235], FK:[-10,-98], FA:[-43,-40], K:[115,-188], A:[196,-216] },
-      ],
-    },
-  },
-  {
-    special: {
-      ready:{ H:[-23,-109], C:[-21,-193], N:[-2,-232], E:[-62,-146], W:[-29,-186], FE:[29,-148], FW:[44,-186], FK:[-63,-58], FA:[-77,-17] },
-      hits:[{ H:[23,-98], C:[88,-170], N:[103,-198], E:[88,-138], W:[129,-157], FE:[118,-143], FW:[141,-181], FK:[-49,-52], FA:[-115,-17], K:[77,-58], A:[82,-17] }],
-    },
-    super: {
-      ready:{ H:[-23,-92], C:[-23,-166], N:[-9,-210], E:[-68,-126], W:[-27,-171], FE:[20,-115], FW:[37,-164], FK:[-68,-53], K:[62,-52] },
-      hits:[{ H:[39,-106], C:[108,-177], N:[130,-208], E:[106,-129], W:[162,-142], FE:[142,-164], FW:[204,-172], FK:[-56,-62], FA:[-117,-17], K:[97,-64], A:[110,-17] }],
-    },
-  },
-  {
-    special: {
-      ready:{ H:[-42,-101], C:[31,-166], N:[57,-204], E:[-6,-145], W:[-50,-121], FE:[50,-134], FW:[26,-171], FK:[-106,-53], FA:[-140,-23], K:[52,-70], A:[77,-17] },
-      hits:[{ H:[31,-104], C:[83,-177], N:[104,-215], E:[116,-156], W:[169,-177], FE:[102,-133], FW:[59,-119], FK:[-32,-60], FA:[-98,-17], K:[93,-63], A:[109,-17] }],
-    },
-    super: {
-      ready:{ H:[-45,-96], C:[35,-167], N:[69,-205], E:[-8,-155], W:[-53,-126], FE:[61,-134], FW:[33,-156], FK:[-110,-49], FA:[-149,-24], K:[52,-60], A:[78,-17] },
-      breaks:[20,27],
-      hits:[
-        { H:[28,-100], C:[66,-176], N:[92,-216], E:[121,-150], W:[190,-186], FE:[114,-129], FW:[94,-164], FK:[-41,-62], FA:[-106,-17], K:[84,-71], A:[100,-17] },
-        { H:[45,-99], C:[81,-174], N:[105,-210], E:[64,-139], W:[123,-126], FE:[143,-183], FW:[201,-160], FK:[-42,-58], FA:[-109,-17], K:[95,-71], A:[111,-17] },
-        { H:[48,-120], C:[81,-204], N:[107,-242], E:[133,-182], W:[196,-190], FE:[141,-220], FW:[197,-229], FK:[-25,-62], FA:[-92,-17], K:[109,-64], A:[119,-17] },
-      ],
-    },
-  },
-];
-const KEYS = ['H', 'C', 'N', 'FE', 'FW', 'E', 'W', 'FK', 'FA', 'K', 'A'];
-function isAttack(pose) {
-  return !!ATTACKS[pose] || pose === 'special' || pose === 'super';
-}
-function rig(id, pose, t, time, speed, signature) {
-  const idle = BASE.map((p, i) => {
-    const [x, y] = STANCES[id][i];
-    const breathing = i === FA || i === A ? 0 : Math.sin(time * (id === 2 ? 3.8 : 5)) * 2.8;
-    return offset(p, x, y + breathing);
-  });
-  if (pose === 'walk') {
-    const cycle = time * (8 + Math.min(Math.abs(speed) * .65, 5));
-    const swing = Math.sin(cycle);
-    const lift = Math.cos(cycle);
-    return idle.map((p, i) => {
-      const bob = Math.cos(cycle * 2) * 3;
-      const dir = speed < 0 ? -1 : 1;
-      if (i === FA || i === A) {
-        const side = i === FA ? -1 : 1;
-        return [p[0] * .64 + side * swing * 49 * dir, p[1] - Math.max(0, lift * side) * 27];
-      }
-      if (i === FK || i === K) return [p[0] * .65 + swing * 39 * dir * (i === FK ? -1 : 1), p[1] + bob];
-      if (i === W || i === FW) return offset(p, swing * 15 * dir * (i === FW ? -1 : 1), bob);
-      return offset(p, swing * 4 * dir, bob);
-    });
-  }
-  const attack = signature ? [signature.ready, signature.hit] : ATTACKS[pose];
-  if (attack) {
-    const [prepare, strike] = attack;
-    return idle.map((p, i) => {
-      const ready = prepare[KEYS[i]] || p;
-      const hit = strike[KEYS[i]] || p;
-      if (t < .19) return mix(p, ready, eased(t / .19));
-      if (t < .39) return mix(ready, hit, eased((t - .19) / .2));
-      if (t < .51) return hit;
-      return mix(hit, p, eased((t - .51) / .49));
-    });
-  }
-  if (!POSES[pose]) return idle;
-  return idle.map((p, i) => mix(p, POSES[pose][KEYS[i]] || p, pose === 'down'
-    ? eased(.24 + .76 * t)
-    : pose === 'hurt'
-      ? .55 + Math.sin(Math.PI * t) * .45
-      : 1));
-}
 const DIMENSIONS = [
   { shoulder:35, waist:32, arm:1.03, leg:1, head:.96, size:.98 },
   { shoulder:30, waist:30, arm:.83, leg:.93, head:.94, size:.97 },
@@ -482,6 +327,25 @@ function body(g, p, id, dims, chest, hip) {
     }
   }
 
+  // Portrait-specific tailoring on the articulated torso: zips, straps and brushed edges.
+  if (id < 2) {
+    const edge = id === 1 ? '#ffd2e6' : '#cac2c5';
+    line(g, 'M-17 -1 -18 15 -16 25 -15 37 M25 -5 34 8 29 17 M-39 22 -34 34 M33 21 30 31', edge, 1);
+    line(g, 'M-20 5l4 0 M-20 8l4 0 M-20 11l4 0 M-20 14l4 0 M-20 17l4 0 M-19 20l4 0 M-18 23l4 0 M-17 26l4 0 M-17 29l4 0', id === 1 ? p.off : '#888194', 1.05);
+    line(g, 'M-40 7 -37 13 M-42 11 -39 16 M-42 15 -39 20 M39 9 44 6 M38 13 44 9 M35 17 40 14', p.sheen, 1.4);
+    if (id === 1) {
+      ellipse(g, -31, 5, 3, 3, '#cfbdc9', INK, 1);
+      ellipse(g, 36, 5, 2.8, 2.8, '#efe1ed', INK, 1);
+    }
+  } else if (id === 2) {
+    fill(g, 'M-34 -10 -21 -13 -8 6 -12 13 -25 10 -36 -3Z M29 -8 38 -1 24 20 14 15Z', p.a, INK, 2);
+    fill(g, 'M-29 -4 -18 -1 -15 5 -22 11 -30 6Z M23 2 29 7 22 15 16 11Z', '#71666a', INK, 2);
+    line(g, 'M-27 0 -20 2 -18 5 M21 11 26 6 M-24 53 -14 47 M15 48 23 44', '#f4d8a8', 1.3);
+  } else {
+    fill(g, 'M-38 -4 -28 -9 -18 -1 -12 19 -18 27 -24 23 -26 10Z M26 -5 34 -4 26 18 20 24 13 21Z', p.fold, INK, 1.5);
+    line(g, 'M-34 -3 -27 -5 -22 4 -18 18 M28 0 23 13 19 19 M-22 43 -9 40 M11 52 25 47 M-26 76 -20 69', p.sheen, 1.2);
+  }
+
   fill(g, 'M-36 91 -18 94 5 92 32 87 36 97 31 104 9 108 -13 110 -33 106Z', p.fold, INK, 3);
   fill(g, 'M-15 94 4 94 17 91 18 105 6 112 -13 109 -19 101Z', p.c, INK, 2);
   fill(g, 'M-12 96 4 96 14 94 14 102 5 107 -10 105 -14 101Z', p.a, INK, 1.3);
@@ -658,12 +522,13 @@ function head(g, p, id, dims, joint, chest, hip, pose, t, time, speed) {
   translate(g, joint);
   g.rotate(tilt);
   g.scale(dims.head, dims.head);
-  if (id === 0) kaiHead(g, p, tense, blink);
-  else if (id === 1) {
-    ponytail(g, p, time, speed, pose, t);
-    vesperHead(g, p, tense, blink);
-  } else if (id === 2) onyxHead(g, p, tense);
-  else reiHead(g, p, tense);
+  if (id === 1) ponytail(g, p, time, speed, pose, t);
+  if (!drawPortraitHead(g, id)) {
+    if (id === 0) kaiHead(g, p, tense, blink);
+    else if (id === 1) vesperHead(g, p, tense, blink);
+    else if (id === 2) onyxHead(g, p, tense);
+    else reiHead(g, p, tense);
+  }
   g.restore();
 }
 
@@ -676,39 +541,21 @@ export function drawFighter(ctx, f, time) {
   const p = f.alt ? { ...P[id], ...ALTS[id] } : P[id];
   const dims = DIMENSIONS[id];
   const pose = f.pose || 'idle';
-  const t = Number.isFinite(f.t) ? Math.max(0, Math.min(1, f.t)) : 0;
   const speed = (f.vx || 0) * (f.facing || 1);
   const now = Number.isFinite(time) ? time : 0;
-  const sequence = SIGNATURES[id][pose];
-  const beat = sequence?.breaks?.filter((frame) => f.action?.frame >= frame).length || 0;
-  const signature = sequence && { ready: sequence.ready, hit: sequence.hits[beat] };
-  const j = rig(id, pose, t, now, speed, signature);
-  if (signature && f.grounded === false) {
-    j[FK] = offset(j[FK], -9, -17);
-    j[FA] = offset(j[FA], -6, -31);
-    if (id !== 1) j[A] = offset(j[A], -15, -35);
-  }
+  const {j,t,footTilt,backTilt} = sampleMotion(f, now);
   const spread = pose === 'down' ? 1 - eased(t) * .37 : 1;
   const farShoulder = torsoPoint(j[C], j[H], dims.shoulder * .71 * spread, -2);
   const nearShoulder = torsoPoint(j[C], j[H], -dims.shoulder * .86 * spread, 1);
   const farHip = torsoPoint(j[H], j[C], dims.waist * .46, -2);
   const nearHip = torsoPoint(j[H], j[C], -dims.waist * .43, -6);
-  const attackActive = t > .17 && t < .76;
-  let footTilt = 0;
-  if (pose === 'kick' && attackActive) footTilt = -.35 * Math.sin(Math.PI * (t - .17) / .59);
-  if (pose === 'airkick' && attackActive) footTilt = -.2 - .32 * Math.sin(Math.PI * (t - .17) / .59);
-  if (pose === 'sweep' && attackActive) footTilt = -.12;
-  if (sequence?.tilt && attackActive) footTilt = sequence.tilt[beat] * Math.sin(Math.PI * (t - .17) / .59);
-  if (pose === 'jump') footTilt = .35;
-  if (pose === 'down') footTilt = -.36;
-
   ctx.save();
   ctx.scale(dims.size, dims.size);
   if (pose === 'down') ctx.translate(0, -eased(t) * (id === 2 ? 11 : 5));
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
   if (id === 0 || id === 3) tails(ctx, p, id, j[C], j[H], now, speed, pose, t);
-  leg(ctx, p, id, dims, farHip, j[FK], j[FA], true, pose === 'jump' ? .48 : pose === 'dash' ? .44 : 0);
+  leg(ctx, p, id, dims, farHip, j[FK], j[FA], true, backTilt);
   arms(ctx, p, id, dims, farShoulder, j[FE], j[FW], true, pose);
   leg(ctx, p, id, dims, nearHip, j[K], j[A], false, footTilt);
   body(ctx, p, id, dims, j[C], j[H]);
