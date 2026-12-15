@@ -53,8 +53,9 @@ export function drawSignatureFx(g,f,motion,time){
   const {charge,pulse}=signatureEnvelope(action);
   if(charge<.01&&pulse<.01)return;
   const j=motion.j;
-  const grip=(id===1?j[10]:id===2?j[1]:j[6]);
-  const x=grip[0],y=-renderHeight(-grip[1]);
+  if(motion.baked&&!motion.rect?.tip)return;
+  const grip=motion.baked?motion.rect.tip:(id===1?j[10]:id===2?j[1]:j[6]);
+  const x=grip[0],y=motion.baked?-grip[1]:-renderHeight(-grip[1]);
   const [dark,lit,core]=PALETTES[id], reach=action.move.pose==='super'?1.22:1;
   g.save();
   if(charge>.025&&id!==2){
@@ -72,7 +73,7 @@ export function drawSignatureFx(g,f,motion,time){
       shards(g,x+24,y,8,.3+time*2,21+drift,lit);
     }else if(id===1){
       g.globalAlpha=pulse*.74;
-      const a=motion.footTilt*.8-.22;
+      const a=(motion.footTilt||0)*.8-.22;
       taperedArc(g,x-33,y+9,96*reach+drift,49+drift*.4,a,-1.63,.77,13,dark);
       taperedArc(g,x-28,y+7,90*reach+drift,45+drift*.4,a,-1.43,.51,4,core);
       shards(g,x+27,y,6,time*3,23+drift,lit);

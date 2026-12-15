@@ -1,4 +1,5 @@
 import * as THREE from './vendor/three.module.js';
+import {useBakedVesper,preloadBakedVesper,bakedStatus,bakedFrame,bakedGuardMark,makeBakedVesper,contactFeet} from './vesper-baked.js';
 import {pose3D} from './fight-pose3d.js';
 import {hasVesperV7,makeVesperV7,preloadVesperV7,useVesperV7} from './vesper-rig3d.js';
 import {sampleVesper} from './vesper-motion.js';
@@ -91,6 +92,8 @@ export class Fight3D {
     this.scene.add(this.hemisphere,this.key,this.key.target,this.rim,this.fill,this.contactLight);
     this.models=[];
     this.vesperV7=useVesperV7();
+    this.bakedVesper=useBakedVesper();
+    if(this.bakedVesper)void preloadBakedVesper();
     this.practicals=Array.from({length:this.quality==='high'?2:this.quality==='medium'?1:0},()=>new THREE.PointLight(0xffffff,0,820,2));
     if(this.practicals.length)this.scene.add(...this.practicals);
   }
@@ -128,7 +131,7 @@ export class Fight3D {
       return old;
     }
     if(old){this.scene.remove(old.root);old.dispose?.();}
-    const model=(ready?makeVesperV7(alt):null)||createFighterModel(THREE,id,alt);
+    const model=this.bakedVesper&&id===1?makeBakedVesper(THREE,alt):(ready?makeVesperV7(alt):null)||createFighterModel(THREE,id,alt);
     model.fighterRef=fighterRef;
     model.id=id;model.alt=alt;
     model.turn={};
@@ -140,6 +143,7 @@ export class Fight3D {
   async prewarm(p1,p2,index){
     if(this.failed||this.renderer.getContext().isContextLost())return;
     this.setStage(STAGE_LIGHT_RIGS[index]?index:0);
+    if(this.bakedVesper&&(p1===1||p2===1))await preloadBakedVesper();
     if(this.vesperV7&&(p1===1||p2===1))await preloadVesperV7();
     if(this.failed||this.renderer.getContext().isContextLost())return;
     this.fighter(0,p1,false);this.fighter(1,p2,p1===p2);
@@ -166,11 +170,13 @@ export class Fight3D {
       this.rim.intensity=l.rimPower+weather*.94;
       this.environment?.update?.(t,Math.round(t*60));
       const models=fighters.map((f,i)=>this.fighter(i,f.id,Boolean(f.alt),f));
-      this.canvas.dataset.vesperModel=models.some(m=>m.isVesperV7)?'skinned':'procedural';
-      const yaws=fighters.map((f,i)=>steppedPivot(models[i].turn,f,Math.round(t*60),reduced));
-      const poses=fighters.map((f,i)=>(models[i].isVesperV7?sampleVesper:pose3D)(f,motions[i],t,models[i].plants,
-        {...presentation[i],cameraOpen:(1-Math.cos(yaws[i]))*.5}));
-      for(let i=0;i<fighters.length;i++)plantDuringPivot(models[i].turn,fighters[i],poses[i],yaws[i]);
+      this.canvas.dataset.vesperModel=models.some(m=>m.isBaked)?bakedStatus():models.some(m=>m.isVesperV7)?'skinned':'procedural';
+      const yaws=fighters.map((f,i)=>models[i].isBaked?0:steppedPivot(models[i].turn,f,Math.round(t*60),reduced));
+      const samples=models.some(m=>m.isBaked)?fighters.map((f,i)=>models[i].isBaked&&!motions[i]?.baked?
+        bakedFrame(f,t,fighters[1-i]):motions[i]):motions;
+      const poses=fighters.map((f,i)=>models[i].isBaked?null:(models[i].isVesperV7?sampleVesper:pose3D)(f,motions[i],t,models[i].plants,
+        {...presentation[i],guardMark:bakedGuardMark(fighters[1-i],f,samples[1-i]),cameraOpen:(1-Math.cos(yaws[i]))*.5}));
+      for(let i=0;i<fighters.length;i++)if(poses[i])plantDuringPivot(models[i].turn,fighters[i],poses[i],yaws[i]);
       const visual=reconcileContact(fighters,poses,yaws,hit);
       this.contactLight.intensity=hit&&!reduced?hit.energy*(hit.kind==='block'?1150:2800):0;
       if(this.contactLight.intensity){
@@ -185,6 +191,13 @@ export class Fight3D {
       }
       for(let i=0;i<fighters.length;i++){
         const f=fighters[i],model=models[i],pose=poses[i];
+        if(model.isBaked){
+          const frame=samples[i];
+          model.root.position.set(f.x,f.y||0,i===0?-2:2);
+          model.update(frame,t,f);
+          this.environment?.contact?.(i,f,contactFeet(frame));
+          continue;
+        }
         const scale=Number.isFinite(pose.scale)?pose.scale:1;
         const slip=sidestepDepth(f,fighters[1-i],reduced);
         model.root.position.set(f.x,f.y||0,(i===0?-2:2)+slip);

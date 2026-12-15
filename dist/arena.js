@@ -3,6 +3,7 @@ import {cutStage, cutStageBackdrop, drawStageBackdrop, depthForFrame, drawDepthP
 import {StageGrounding} from './stage-grounding.js';
 import {drawSignatureFx} from './signature-fx.js';
 import {drawFighter} from './fighters.js';
+import {useBakedVesper,preloadBakedVesper,bakedStatus,bakedFrame,drawBakedFrame,contactFeet} from './vesper-baked.js';
 import {sampleMotion} from './motion.js';
 import {renderHeight} from './fighter-proportions.js';
 import {roster,stages} from './catalog.js';
@@ -118,12 +119,12 @@ function shade(c,x,y,width,height,opacity){
 }
 function contactShadow(c,f,motion){
   const air=smooth(f.y/212);
-  const down=f.pose==='down'?motion.t:0;
+  const down=f.pose==='down'?(f.t??motion.t??0):0;
   shade(c,f.x-15*f.facing*down,ground+3,135+51*down+18*air,19+5*air,.69-.45*air);
   // Independent heel/toe contact follows the same pose as the visible boots.
   for(const ankle of [8,10]){
-    const [x,y]=motion.j[ankle];
-    const lift=f.y+renderHeight(-y)-17;
+    const [x,y]=(motion.baked?contactFeet(motion):motion).j[ankle];
+    const lift=f.y+(motion.baked?y:renderHeight(-y))-17;
     const weight=1-smooth(lift/40);
     shade(c,f.x+f.facing*(x+11),ground+2,53,8,.95*weight);
   }
@@ -136,6 +137,8 @@ export class Arena {
     this.reduce=typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)'):null;
     this.weather=Array.from({length:152},()=>[Math.random()*1360,Math.random()*760,Math.random(),Math.random()]);
     this.three=null;
+    this.bakedVesper=useBakedVesper();
+    if(this.bakedVesper)void preloadBakedVesper();
     this.graphicsTicket=0;
     const query=new URLSearchParams(typeof location==='undefined'?'':location.search);
     const profile=query.get('render')==='2d'?'canvas':query.get('quality')||'auto';
@@ -171,7 +174,10 @@ export class Arena {
   }
   prewarm(p1,p2,stage){
     if(![p1,p2,stage].every(Number.isInteger))return;
-    Promise.resolve(this.threeReady).then(()=>this.three?.prewarm(p1,p2,stage)).catch(()=>{});
+    return Promise.all([
+      this.bakedVesper&&(p1===1||p2===1)?preloadBakedVesper():null,
+      Promise.resolve(this.threeReady).then(()=>this.three?.prewarm(p1,p2,stage)).catch(()=>{})
+    ]);
   }
   reset(stage){
     if(this.stage!==stage){this.plates=null;this.worldBackdrop=null;}
@@ -272,7 +278,7 @@ export class Arena {
     const reduced=this.reduce?.matches??false;
     const targetFrame=presentationFrame(fightFrame3D(...fighters),fighters,{...state,winner:battle.winner},reduced);
     const frame=this.cameraFrame=settleMatchFrame(this.cameraFrame,targetFrame,t,fighters,reduced);
-    const motions=fighters.map(f=>sampleMotion(f,t/60));
+    const motions=fighters.map((f,i)=>this.bakedVesper&&f.id===1?bakedFrame(f,t/60,fighters[1-i]):sampleMotion(f,t/60));
     let layer=null;
     if(this.three){
       const burst=this.shots.findLast(p=>p.type==='burst'&&p.age<(p.contact==='throw'?20:8));
@@ -296,6 +302,10 @@ export class Arena {
         this.canvas.dataset.renderer='canvas-fallback';
         this.canvas.dataset.rendererReason='render-error';
       }
+    }
+    if(!layer&&this.bakedVesper){
+      if(motions.some(m=>m.baked))this.canvas.dataset.vesperModel=bakedStatus();
+      else delete this.canvas.dataset.vesperModel;
     }
     const midpoint=(fighters[0].x+fighters[1].x)/2;
     const {tick,strength,direction}=this.jolt;
@@ -340,7 +350,7 @@ export class Arena {
         drawSignatureFx(c,f,motions[i],t/60);c.restore();
       }
     }else{
-      for(let i=0;i<fighters.length;i++)this.grounding.draw(c,this.stage,fighters[i],motions[i],ground,t,reduced);
+      for(let i=0;i<fighters.length;i++)if(!motions[i].baked)this.grounding.draw(c,this.stage,fighters[i],motions[i],ground,t,reduced);
       fighters.forEach((f,i)=>contactShadow(c,f,motions[i]));
       for(const i of (fighters[0].action?[1,0]:[0,1])){
         const f=fighters[i],color=roster[f.id].color;
@@ -350,13 +360,18 @@ export class Arena {
         }
         for(const ghost of this.trails[i]){
           if(ghost.stamp===t)continue;
-          c.save();c.globalAlpha=(7-t+ghost.stamp)*.045;c.translate(ghost.x,ground-ghost.y);c.scale(ghost.facing,1);drawFighter(c,ghost,ghost.stamp/60,null,this.stage);c.restore();
+          c.save();c.globalAlpha=(7-t+ghost.stamp)*.045;c.translate(ghost.x,ground-ghost.y);c.scale(ghost.facing,1);
+          if(motions[i].baked)drawBakedFrame(c,bakedFrame(ghost,ghost.stamp/60),ghost.alt);
+          else drawFighter(c,ghost,ghost.stamp/60,null,this.stage);
+          c.restore();
         }
         if(f.pose==='super'||f.pose==='special')glow(c,f.x,ground-f.y-renderHeight(139),150,color+'43');
         c.save();c.translate(f.x,ground-f.y);c.scale(f.facing,1);
         const grade=contactGrade(this.flinch[i],reduced);
         if(grade)c.filter='brightness('+grade.brightness.toFixed(3)+') saturate('+grade.saturation.toFixed(3)+')';
-        drawFighter(c,f,t/60,motions[i],this.stage);c.filter='none';drawSignatureFx(c,f,motions[i],t/60);c.restore();
+        if(motions[i].baked)drawBakedFrame(c,motions[i],f.alt);
+        else drawFighter(c,f,t/60,motions[i],this.stage);
+        c.filter='none';drawSignatureFx(c,f,motions[i],t/60);c.restore();
       }
     }
     for(const p of battle.projectiles){

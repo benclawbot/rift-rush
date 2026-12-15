@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#16111a">
+<title>Vesper Motion Test · Rift Rush</title>
+<link rel="icon" href="assets/icon.svg">
+<style>
+@font-face{font-family:Barlow;src:url(assets/barlow-latin-700-normal.woff2)}@font-face{font-family:Title;src:url(assets/barlow-condensed-latin-800-italic.woff2);font-style:italic;font-weight:800}
+*{box-sizing:border-box}body{margin:0;background:#16111a;color:#fff4e8;font:16px/1.45 system-ui,sans-serif;padding: max(18px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
+main{max-width:1000px;margin:auto}h1{font:italic 800 clamp(2.15rem,8vw,4rem)/1 Title,system-ui,sans-serif;margin:.15em 0 .2em;letter-spacing:.015em}
+p{margin:.2rem 0 1.1rem;color:#dfcddd}a{color:#ffe2b4;text-underline-offset:.17em}canvas{display:block;width:100%;aspect-ratio:16/9;background:#231826;border:1px solid #806471;border-radius:5px}nav,.transport{display:flex;align-items:center;gap:.65rem 1rem;flex-wrap:wrap;padding:.65rem 0}
+button{min-height:46px;padding:.65rem 1rem;font:700 1rem Barlow,system-ui,sans-serif;border-radius:5px;border:1px solid #ac799b;background:#30213a;color:#fff4e8;cursor:pointer}button:nth-child(1){background:#ffc499;color:#261025;border-color:#ffc499}button:disabled{opacity:.65;cursor:wait}button[aria-pressed=true]{border-color:#ffc499}a:focus-visible,button:focus-visible{outline:3px solid #ffad69;outline-offset:3px}
+small{color:#dfcddd;font-size:.875rem}nav [aria-current=page]{font-weight:700;text-decoration-thickness:2px}
+</style>
+</head>
+<body><main>
+  <header><p>Rift Rush / Animation test</p><h1>Vesper: kick and throw</h1><p>Same match inputs and camera. Hit effects and audio are off so the movement is easier to see.</p></header>
+  <nav aria-label="Render modes"><a id="baked" href="?art=vesper-baked">Baked frames</a><a id="live" href="?art=vesper-v8">Previous live rig</a><a href="./?art=vesper-baked">Play Rift Rush</a></nav>
+  <canvas id="replay" width="1280" height="720" aria-label="Vesper and Onyx replaying the same kick and throw"></canvas>
+  <div class="transport"><button id="play" disabled>Play sequence</button><button id="slow" aria-pressed="false" disabled>Half speed</button><small id="status" role="status">Preparing the replay…</small></div>
+  <noscript>Enable JavaScript to view the sequence.</noscript>
+</main>
+<script type="module" src="vesper-lab.js"></script></body></html>

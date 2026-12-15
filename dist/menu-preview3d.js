@@ -1,4 +1,5 @@
 import * as T from './vendor/three.module.js';
+import {useBakedVesper} from './vesper-baked.js';
 import {createFighterModel} from './fight-models3d.js';
 import {makeVesperV7,preloadVesperV7,useVesperV7} from './vesper-rig3d.js';
 import {sampleVesper} from './vesper-motion.js';
@@ -36,6 +37,8 @@ export class Preview3D {
   async select({kind,id,canvas}){
     const ticket=++this.ticket;
     this.clear();this.out=canvas;
+    // MenuPreview uses the same baked idle frames even when WebGL is absent.
+    if(kind==='fighter'&&id===1&&useBakedVesper())return false;
     const {width,height}=canvas;
     this.render.setSize(width,height,false);
     this.camera.aspect=width/height;

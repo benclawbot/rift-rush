@@ -1,3 +1,4 @@
+import {useBakedVesper,preloadBakedVesper,drawBakedMenu} from './vesper-baked.js';
 import {roster,stages,actions,actionNames} from './catalog.js';
 
 const clamp=(n)=>Math.max(0,Math.min(100,Number.isFinite(n)?n:0));
@@ -140,8 +141,19 @@ export class MenuPreview {
     this.host=host;this.kind=kind;this.id=id;
     this.active=null;canvas.hidden=true;
     setText(host.querySelector('[data-preview-kind]'),kind==='fighter'?'Roster art':'Stage artwork');
-    if(this.locked)return;
     const ticket=++this.ticket;
+    if(kind==='fighter'&&id===1&&useBakedVesper()){
+      this.renderer?.clear();const label=host.querySelector('[data-preview-kind]');
+      setText(label,'Loading frames…');
+      void preloadBakedVesper().then(ok=>{
+        if(ticket!==this.ticket||!host.isConnected)return;
+        if(!ok){setText(label,'Preview unavailable');return;}
+        this.active={host,kind,canvas,baked:true,started:performance.now(),last:-Infinity};
+        this.tick(this.active.started);
+      });
+      return;
+    }
+    if(this.locked)return;
     this.load??=import('./menu-preview3d.js');
     void this.load.then(async({Preview3D})=>{
       if(ticket!==this.ticket||!host.isConnected)return;
@@ -154,6 +166,13 @@ export class MenuPreview {
     const a=this.active;
     if(!a||!a.host.isConnected||document.hidden)return;
     try{
+      if(a.baked){
+        if(this.reduced.matches&&a.last!==-Infinity||now-a.last<50)return;
+        a.last=now;
+        a.canvas.hidden=!drawBakedMenu(a.canvas.getContext('2d'),Math.max(0,now-a.started)/1000);
+        setText(a.host.querySelector('[data-preview-kind]'),'Baked frames');
+        return;
+      }
       if(this.renderer.draw(now,this.reduced.matches)){
         a.canvas.hidden=false;
         setText(a.host.querySelector('[data-preview-kind]'),a.kind==='fighter'?'Animated 3D':'Live stage');

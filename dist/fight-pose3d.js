@@ -366,6 +366,14 @@ export function pose3D(f,motion,time=0,plantState,presentation={}) {
   j[FE][2]=farShoulder[2]-9+aimTorso*13;
   j[W][2]=j[C][2]+s.shoulder*.87+(strike&&!legAttack?16*load:0)+acting.armDepth;
   j[FW][2]=j[C][2]-s.shoulder*.63+(strike&&!legAttack?11*load:0);
+  const mark=presentation.guardMark;
+  if(mark&&pose==='guard'){
+    // Lower the camera-side glove, keeping the rear glove high. Work before
+    // the ordinary arm solve so both forearm lengths remain constrained.
+    const wrist=open>.5?FW:W;
+    j[wrist][0]=lerp(j[wrist][0],mark.x,mark.weight);
+    j[wrist][1]=lerp(j[wrist][1],mark.y,mark.weight);
+  }
   solveLimb(nearShoulder,j[E],j[W],lengths.arm,[.08,-.92,.35],lengths.socket);
   solveLimb(farShoulder,j[FE],j[FW],lengths.arm,[.08,-.92,-.35],lengths.socket);
 
