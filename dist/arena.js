@@ -4,6 +4,8 @@ import {drawVesperFinisher} from './vesper-impact-art.js';
 import {cutStage, cutStageBackdrop, drawStageBackdrop, depthForFrame, drawDepthPlates, drawStageLights} from './stage-depth.js';
 import {StageGrounding} from './stage-grounding.js';
 import {SignatureTimeline,drawSignatureFx,drawSignatureProjectile,isSignatureHit,drawSignatureContactCore} from './signature-fx.js';
+import {RiftStormVolume,drawStormSample,preloadStorm} from './rift-storm-volume.js';
+import {drawStormFloorBounce,stormLightEnergy} from './rift-storm-light.js';
 import {warmRoster,matchFrameStatus,rosterFrame,drawRosterFrame,contactFeet} from './roster-frames.js';
 import {renderHeight} from './fighter-proportions.js';
 import {roster,stages} from './catalog.js';
@@ -173,6 +175,7 @@ export class Arena {
   prewarm(p1,p2,stage){
     if(![p1,p2,stage].every(Number.isInteger))return Promise.resolve([]);
     const loaded=warmRoster([p1,p2]);
+    if(!this.reduce?.matches&&(p1===0||p2===0))void preloadStorm();
     // Compile a stage in the background; this isn't needed by the frame pack.
     void Promise.resolve(this.threeReady).then(()=>this.three?.prewarm(stage)).catch(()=>{});
     return loaded;
@@ -182,11 +185,13 @@ export class Arena {
     this.cameraFrame=null;this.reactions=[null,null];this.landings=[-999,-999];this.warnings=[null,null];
     this.stage=stage;this.fighters=null;this.shots=[];this.combos=[null,null];this.sparks=[];
     this.signature=new SignatureTimeline();
+    this.storm=new RiftStormVolume();
     this.jolt={tick:0,strength:0,direction:1};this.clock=0;this.superFx=null;this.trails=[[],[]];this.gauges=[newGauge(),newGauge()];this.flinch=[0,0];this.trainingDamage=0;this.chain=0;this.chainTimer=0;
   }
   tick(){
     this.clock++;
     this.signature.advance();
+    this.storm.advance(this.clock);
     if(this.chainTimer>0 && --this.chainTimer===0)this.chain=0;
     this.shots=this.shots.filter(p=>++p.age<p.life);
     this.sparks=this.sparks.filter(p=>{
@@ -215,6 +220,9 @@ export class Arena {
       this.warnings[owner]={start:this.clock,span:Math.max(1,e.duration),move:e.move};
     }
     if(e.type==='super')this.superFx={...e,y:ground-y,age:0,col};
+    if(e.type==='projectile'&&e.move==='riftStorm'){
+      this.storm.projectile(e,this.fighters?.[owner],this.clock,{reduced:this.reduce?.matches??false});
+    }
     const impulse=contactImpulse(e);
     if(impulse>0&&(this.jolt.tick!==this.clock||this.jolt.strength<=impulse))
       this.jolt={tick:this.clock,strength:impulse,direction};
@@ -232,10 +240,12 @@ export class Arena {
           e.move==='sweep'?'sweep':e.move==='uppercut'?'rise':null,
         seed:this.clock*13+Math.round(x+y)+(owner??0)*109};
       this.shots.push(shot);
-      this.signature.land(shot,this.clock,ground,{quality:this.three?.quality??'low',reduced:this.reduce?.matches??false});
+      const reduced=this.reduce?.matches??false;
+      shot.volumeImpact=this.storm.contact(shot,x,y,this.clock,{reduced});
+      if(!shot.volumeImpact)this.signature.land(shot,this.clock,ground,{quality:this.three?.quality??'low',reduced});
       if(this.shots.length>MAX_IMPACT_SHOTS)this.shots.shift();
       if(!this.reduce?.matches){
-        const count=Math.min(fx.count,MAX_IMPACT_PARTICLES-this.sparks.length);
+        const count=Math.min(shot.volumeImpact?6:fx.count,MAX_IMPACT_PARTICLES-this.sparks.length);
         for(let j=0;j<count;j++)this.sparks.push(impactParticle(shot,j));
       }
     }else if(['dash','jump','land'].includes(e.type)){
@@ -285,13 +295,18 @@ export class Arena {
       portraits:this.portraits,reduced,contact:this.reactions[i]}));
     const packsReady=motions.every(m=>m.rect&&!['still','portrait'].includes(m.clip));
     this.canvas.dataset.fighterArt=packsReady?'baked':matchFrameStatus(fighters.map(f=>f.id)).done?'still':'loading';
+    const fxBudget={quality:this.three?.quality??'low',reduced};
+    if(fighters.some(f=>f.id===0)&&!reduced)void preloadStorm();
+    const rear=fighters.map(f=>this.storm.rear(f,t,ground,fxBudget));
     let layer=null;
-    const burst=this.shots.findLast(p=>p.type==='burst'&&p.age<(p.contact==='throw'?20:8));
+    const burst=this.shots.findLast(p=>p.type==='burst'&&p.age<
+      (p.contact==='throw'?20:p.contact==='hit'&&p.move==='riftStorm'&&p.projectile!=null?14:8));
+    const hit=burst&&{x:burst.x,y:burst.y,color:burst.color,target:burst.target,owner:burst.owner,kind:burst.contact,
+      projectile:burst.projectile!=null,volumeImpact:burst.volumeImpact,move:burst.move,age:burst.age,
+      energy:Math.max(0,1-burst.age/7)**2*(burst.heavy?1:burst.guard?.36:.55)};
     if(this.three){
-      const hit=burst&&{x:burst.x,y:burst.y,color:burst.color,target:burst.target,owner:burst.owner,kind:burst.contact,
-        projectile:burst.projectile!=null,move:burst.move,age:burst.age,energy:Math.max(0,1-burst.age/7)**2*(burst.heavy?1:burst.guard?.36:.55)};
       try{
-        layer=this.three.render(fighters,motions,this.stage,t/60,ground,frame,hit);
+        layer=this.three.render(fighters,motions,this.stage,t/60,ground,frame,hit,rear.some(Boolean)?rear:[]);
         const anchor=this.three.lastContact;
         if(layer&&burst&&anchor&&!burst.anchored)this.anchorImpact(burst,anchor);
         this.canvas.dataset.renderer=layer?'webgl3d':'canvas-fallback';
@@ -327,8 +342,8 @@ export class Arena {
     c.fillStyle=gradient(c,0,550,0,723,'#04041100','#050311a8');c.fillRect(-20,550,1320,196);
     if(!reduced)this.atmosphere(c,depth);
     c.translate(frame.x,frame.y);c.scale(frame.scale,frame.scale);
-    const fxBudget={quality:this.three?.quality??'low',reduced};
-    for(let i=0;i<fighters.length;i++)this.signature.observe(i,fighters[i],motions[i],t,ground,fxBudget);
+    const raster=fighters.map(f=>!reduced&&this.storm.use(f,t,fxBudget));
+    for(let i=0;i<fighters.length;i++)this.signature.observe(i,fighters[i],motions[i],t,ground,fxBudget,raster[i]);
     const rendered3D=!!layer;
     if(layer){
       const w=this.three.paddedWidth,h=this.three.paddedHeight;
@@ -337,6 +352,9 @@ export class Arena {
     if(!rendered3D){
       for(let i=0;i<fighters.length;i++)this.grounding.draw(c,this.stage,fighters[i],motions[i],ground,t,reduced);
       fighters.forEach((f,i)=>contactShadow(c,f,motions[i]));
+      drawStormFloorBounce(c,hit,ground,reduced);
+      const stormEnergy=stormLightEnergy(hit,reduced);
+      for(const sample of rear)drawStormSample(c,sample); // it is hidden by the later real fighter pixels
       for(const i of (fighters[0].action?[1,0]:[0,1])){
         const f=fighters[i];
         if(this.trails[i].at(-1)?.stamp!==t){
@@ -351,7 +369,9 @@ export class Arena {
         }
         c.save();c.translate(f.x,ground-f.y);c.scale(f.facing,1);
         const grade=contactGrade(this.flinch[i],reduced);
-        if(grade)c.filter='brightness('+grade.brightness.toFixed(3)+') saturate('+grade.saturation.toFixed(3)+')';
+        const lift=stormEnergy?stormEnergy*Math.max(0,1-Math.hypot(f.x-hit.x,ground-(f.y||0)-165-hit.y)/250)**2:0;
+        if(grade||lift)c.filter='brightness('+((grade?.brightness??1)+.22*lift).toFixed(3)+
+          ') saturate('+((grade?.saturation??1)+.35*lift).toFixed(3)+')';
         drawRosterFrame(c,motions[i],f.alt);
         c.restore();
       }
@@ -361,11 +381,15 @@ export class Arena {
     for(let i=0;i<fighters.length;i++){
       const f=fighters[i];
       c.save();c.translate(f.x,ground-f.y);c.scale(f.facing,1);
-      drawSignatureFx(c,f,motions[i],t/60,fxBudget);
+      if(!raster[i])drawSignatureFx(c,f,motions[i],t/60,fxBudget);
       c.restore();
     }
-    for(const p of battle.projectiles)drawSignatureProjectile(c,p,t,ground-p.y-projectileLift,fxBudget);
+    for(const p of battle.projectiles){
+      const y=ground-p.y-projectileLift;
+      if(!this.storm.drawProjectile(c,p,t,y,fxBudget))drawSignatureProjectile(c,p,t,y,fxBudget);
+    }
     this.signature.draw(c,fxBudget);
+    this.storm.draw(c,t,fxBudget);
     this.drawEffects(c);
     // Beginner opponents advertise their decision before the actual active
     // frames. Keep the cue close to the body so it can't be confused with HUD.
@@ -422,6 +446,7 @@ export class Arena {
     const reduced=this.reduce?.matches??false;
     for(const p of this.shots){
       if(p.type==='burst'){
+        if(p.volumeImpact&&!reduced)continue; // single authored impact, not a second glowing center
         if(isSignatureHit(p))drawSignatureContactCore(c,p,reduced);
         else drawImpact(c,p,reduced,drawVesperFinisher);
         continue;

@@ -46,14 +46,14 @@ export class SignatureTimeline{
     for(const cue of this.cues)if(++cue.age<cue.life)this.cues[j++]=cue;
     this.cues.length=j;
   }
-  observe(slot,f,cell,tick,ground,{quality='medium',reduced=false}={}){
+  observe(slot,f,cell,tick,ground,{quality='medium',reduced=false}={},raster=false){
     const a=f?.action;
     if(!isSignature(a)||!PALETTES[f.id]){
       this.action[slot]=null;this.frame[slot]=-1;return;
     }
     const same=this.action[slot]===a,last=same?this.frame[slot]:-1;
     this.action[slot]=a;this.frame[slot]=a.frame;
-    if(last>=a.frame)return;
+    if(last>=a.frame||(raster&&a.name==='riftStorm'))return;
     const powerful=a.move.pose==='super',launch=a.move.projectile;
     // Projectile launch and melee strikes remain distinct. A later impact
     // uses the existing combat event FX; there is no fabricated second hit.

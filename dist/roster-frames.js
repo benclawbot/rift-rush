@@ -192,19 +192,34 @@ export function contactFeet(sample){
 }
 export function makeRosterSprite(T,id,alt=false){
   const material=new T.SpriteMaterial({transparent:true,alphaTest:.025,depthWrite:false,toneMapped:false,fog:false});
-  if(alt){
-    material.onBeforeCompile=shader=>{
-      shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
-        `#include <map_fragment>
+  const storm={value:new T.Vector4(0,0,1,0)};
+  material.customProgramCacheKey=()=>alt?'rift-storm-alt-v1':'rift-storm-base-v1';
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.riftStormBounce=storm;
+    shader.fragmentShader='uniform vec4 riftStormBounce;\n'+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
+      `#include <map_fragment>
+        ${alt?`
           vec3 base = diffuseColor.rgb;
           float cloth = smoothstep(.008,.045,max(base.r,base.b)-base.g);
           float skin = smoothstep(.008,.045,base.g-base.b)*smoothstep(.03,.28,base.r);
-          diffuseColor.rgb = mix(base, base.gbr, cloth*(1.0-skin*.88));`);
-    };
-  }
+          diffuseColor.rgb = mix(base, base.gbr, cloth*(1.0-skin*.88));
+        `:''}
+        if (riftStormBounce.w > 0.0001) {
+          vec2 fromFire = (gl_FragCoord.xy - riftStormBounce.xy) / riftStormBounce.z;
+          fromFire.y *= .77;
+          float exposed = 1.0 - smoothstep(0.06, 1.0, length(fromFire));
+          float power = exposed * exposed * riftStormBounce.w;
+          vec3 pigment = diffuseColor.rgb;
+          float reflectance = 0.58 + 0.42 * dot(pigment, vec3(0.30, 0.59, 0.11));
+          vec3 warm = vec3(0.79, 0.31, 0.078) * reflectance;
+          diffuseColor.rgb = pigment + (1.0-pigment) * warm * power;
+        }`);
+  };
   const root=new T.Sprite(material),maps=new Map();
   root.name=(roster[id]?.name??'Fighter')+' / baked frames';root.visible=false;root.frustumCulled=false;
   return {root,isBaked:true,id,alt,
+    setStormLight(x,y,radius,power){storm.value.set(x,y,radius,power);},
     update(sample,f){
       const {rect,image,scale}=sample;
       root.visible=!!rect;if(!rect)return;

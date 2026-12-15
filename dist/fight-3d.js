@@ -1,6 +1,8 @@
 import * as THREE from './vendor/three.module.js';
 import {makeRosterSprite,contactFeet} from './roster-frames.js';
 import {bakedImpactAnchor} from './impact-fx.js';
+import {stormLightEnergy,stormScreenLight} from './rift-storm-light.js';
+import {makeStormRearSprite} from './rift-storm-volume.js';
 import {createStage3D,STAGE_LIGHT_RIGS,stageWeatherFlash} from './fight-stage3d.js';
 
 const W=1280,H=720,Z=2000,RENDER_WIDTH=1376,RENDER_HEIGHT=792;
@@ -87,6 +89,7 @@ export class Fight3D {
     this.contactProject=new THREE.Vector3();
     this.scene.add(this.hemisphere,this.key,this.key.target,this.rim,this.fill,this.contactLight);
     this.models=[];
+    this.stormRear=[];
     this.practicals=Array.from({length:this.quality==='high'?2:this.quality==='medium'?1:0},()=>new THREE.PointLight(0xffffff,0,820,2));
     if(this.practicals.length)this.scene.add(...this.practicals);
   }
@@ -132,7 +135,7 @@ export class Fight3D {
     this.renderer.compile(this.scene,this.camera);
     this.warmed=this.environment;
   }
-  render(fighters,motions,index,time,ground=607,frame={x:0,y:0,scale:1},hit=null){
+  render(fighters,motions,index,time,ground=607,frame={x:0,y:0,scale:1},hit=null,rear=[]){
     this.lastContact=null;
     if(this.failed)return null;
     if(this.renderer.getContext().isContextLost()){this.reason='context-lost';return null;}
@@ -154,10 +157,18 @@ export class Fight3D {
       this.environment?.update?.(t,Math.round(t*60));
       const models=fighters.map((f,i)=>this.fighter(i,f.id,Boolean(f.alt)));
       const visual=bakedImpactAnchor(hit,fighters,motions,ground);
-      this.contactLight.intensity=hit&&!reduced?hit.energy*(hit.kind==='block'?1150:2800):0;
+      const storm=stormLightEnergy(hit,reduced);
+      this.contactLight.distance=storm?390:226;
+      this.contactLight.intensity=hit&&!reduced?(storm?6900*storm:hit.energy*(hit.kind==='block'?1150:2800)):0;
+      let bounce=[0,0,1,0];
       if(this.contactLight.intensity){
         this.contactLight.position.set(visual?.x??hit.x,visual?.height??ground-hit.y,(visual?.z??26)+24);
-        this.contactLight.color.set(hit.color);
+        this.contactLight.color.set(storm?'#ffad63':hit.color);
+        if(storm){
+          this.camera.updateMatrixWorld();
+          const q=this.contactProject.copy(this.contactLight.position).project(this.camera);
+          bounce=stormScreenLight(this.canvas.width,this.canvas.height,q.x,q.y,frame.scale,storm);
+        }
       }
       if(visual){
         this.camera.updateMatrixWorld();
@@ -169,8 +180,17 @@ export class Fight3D {
         const f=fighters[i],model=models[i],sample=motions[i];
         model.root.position.set(f.x,f.y||0,i===0?-2:2);
         model.update(sample,f);
+        model.setStormLight(...bounce);
         this.environment?.contact?.(i,f,contactFeet(sample));
       }
+      const rearCount=reduced?0:Math.min(2,rear.length);
+      if(rearCount>this.stormRear.length){
+        for(let i=this.stormRear.length;i<rearCount;i++){
+          const model=makeStormRearSprite(THREE);
+          this.scene.add(model.root);this.stormRear.push(model);
+        }
+      }
+      for(let i=0;i<this.stormRear.length;i++)this.stormRear[i].update(i<rearCount?rear[i]:null,ground);
       this.renderer.render(this.scene,this.camera);
       return this.canvas;
     } catch(error) {
@@ -183,6 +203,8 @@ export class Fight3D {
     this.environment?.dispose?.();
     for(const model of this.models){this.scene.remove(model.root);model.dispose?.();}
     this.models.length=0;
+    for(const model of this.stormRear){this.scene.remove(model.root);model.dispose();}
+    this.stormRear.length=0;
     this.key.shadow.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss?.();
