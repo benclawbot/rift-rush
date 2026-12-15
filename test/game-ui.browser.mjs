@@ -184,3 +184,32 @@ test('Graphics Options intentionally switch Canvas and persist explicit renderer
     assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('rift-options')).graphics),'auto');
   }finally{await browser.close()}
 });
+
+test('fighter picker follows selection with only the illustrated face atlas',{
+  skip:!executablePath,timeout:20000,
+},async()=>{
+  const {chromium}=require('playwright');
+  const browser=await chromium.launch({executablePath,args:['--no-sandbox','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  try{
+    for(const [name,width,height,hasTouch] of [['phone',390,844,true],['desktop',1280,800,false]]){
+      const page=await gamePage(browser,{viewport:{width,height},hasTouch,isMobile:hasTouch});
+      try{
+        const action=hasTouch?'tap':'click';
+        await page.locator('.home-item').first()[action]();
+        const hero=page.locator('[data-selection-preview=fighter]');
+        let selected=0;
+        for(const id of [1,2,3,0,1]){
+          if(hasTouch)await page.locator('.pick').nth(id).tap();
+          else await page.keyboard.press('ArrowRight');
+          assert.equal((selected+1)%4,id);selected=id;
+          assert.equal(await hero.locator('[data-preview-title]').textContent(),roster[id].name);
+          assert.equal(await hero.locator('svg').getAttribute('viewBox'),(id%2)+' '+(id>>1)+' 1 1');
+          assert.equal(await hero.locator('image').getAttribute('href'),'assets/portraits.webp');
+          assert.equal(await hero.locator('canvas').count(),0);
+        }
+        await photo(page,'vesper-illustrated-'+name);
+        await page.getByRole('button',{name:'Start Arcade'}).waitFor({state:'visible'});
+      }finally{await page.close()}
+    }
+  }finally{await browser.close()}
+});

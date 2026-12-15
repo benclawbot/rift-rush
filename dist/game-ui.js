@@ -1,4 +1,3 @@
-import {loadRosterStill,drawRosterMenu} from './roster-frames.js';
 import {roster,stages,actions,actionNames} from './catalog.js';
 
 const clamp=(n)=>Math.max(0,Math.min(100,Number.isFinite(n)?n:0));
@@ -114,7 +113,10 @@ export class MatchUI {
 }
 export function spotlight(kind){
   const fighter=kind==='fighter';
-  return '<figure class="select-spotlight '+kind+'" data-selection-preview="'+kind+'"><div class="spotlight-art"><canvas width="'+(fighter?300:576)+'" height="'+(fighter?300:324)+'" aria-hidden="true" hidden></canvas></div><figcaption><strong data-preview-title></strong><span data-preview-kind>'+ (fighter?'Roster art':'Stage artwork') +'</span></figcaption></figure>';
+  const art=fighter
+    ? '<svg class="spotlight-portrait" data-illustrated-portrait viewBox="0 0 1 1" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><image href="assets/portraits.webp" width="2" height="2"/></svg>'
+    : '<canvas width="576" height="324" aria-hidden="true" hidden></canvas>';
+  return '<figure class="select-spotlight '+kind+'" data-selection-preview="'+kind+'"><div class="spotlight-art">'+art+'</div><figcaption><strong data-preview-title></strong><span data-preview-kind>'+ (fighter?'Portrait':'Stage artwork') +'</span></figcaption></figure>';
 }
 
 export class MenuPreview {
@@ -130,27 +132,19 @@ export class MenuPreview {
     setText(host.querySelector('[data-preview-title]'),title);
     const art=host.querySelector('.spotlight-art'),canvas=art.querySelector('canvas');
     if(kind==='fighter'){
-      art.style.backgroundImage='url(assets/portraits.webp)';
-      art.style.backgroundPosition=(id%2*100)+'% '+(id>1?100:0)+'%';
+      art.querySelector('[data-illustrated-portrait]').setAttribute('viewBox',(id%2)+' '+(id>>1)+' 1 1');
       host.style.setProperty('--preview-accent',roster[id].color);
-    }else{
-      art.style.backgroundImage='url(assets/stage-previews/stage-'+id+'.webp), url(assets/arena'+id+'.webp)';
-      art.style.backgroundPosition='50% 50%';
+      if(this.host!==host||this.kind!=='fighter')this.stop(false);
+      this.host=host;this.kind=kind;this.id=id;
+      return;
     }
+    art.style.backgroundImage='url(assets/stage-previews/stage-'+id+'.webp), url(assets/arena'+id+'.webp)';
+    art.style.backgroundPosition='50% 50%';
     if(this.host===host&&this.kind===kind&&this.id===id)return;
     this.host=host;this.kind=kind;this.id=id;
     this.active=null;canvas.hidden=true;
-    setText(host.querySelector('[data-preview-kind]'),kind==='fighter'?'Roster art':'Stage artwork');
+    setText(host.querySelector('[data-preview-kind]'),'Stage artwork');
     const ticket=++this.ticket;
-    if(kind==='fighter'){
-      this.renderer?.clear();
-      void loadRosterStill(id).then(still=>{
-        if(ticket!==this.ticket||!host.isConnected||!still)return;
-        this.active={host,kind,id,still,canvas,baked:true,started:performance.now(),last:-Infinity};
-        this.tick(this.active.started);
-      });
-      return;
-    }
     if(this.locked)return;
     this.load??=import('./menu-preview3d.js');
     void this.load.then(async({Preview3D})=>{
@@ -164,20 +158,13 @@ export class MenuPreview {
     const a=this.active;
     if(!a||!a.host.isConnected||document.hidden)return;
     try{
-      if(a.baked){
-        if(this.reduced.matches&&a.last!==-Infinity||now-a.last<50)return;
-        a.last=now;
-        a.canvas.hidden=!drawRosterMenu(a.canvas.getContext('2d'),Math.max(0,now-a.started)/1000,a.id,a.still,this.reduced.matches);
-        setText(a.host.querySelector('[data-preview-kind]'),'Frame art');
-        return;
-      }
       if(this.renderer.draw(now,this.reduced.matches)){
         a.canvas.hidden=false;
-        setText(a.host.querySelector('[data-preview-kind]'),a.kind==='fighter'?'Animated 3D':'Live stage');
+        setText(a.host.querySelector('[data-preview-kind]'),'Live stage');
       }
     }catch{
       a.canvas.hidden=true;
-      setText(a.host.querySelector('[data-preview-kind]'),a.kind==='fighter'?'Roster art':'Stage artwork');
+      setText(a.host.querySelector('[data-preview-kind]'),'Stage artwork');
       this.stop(false);
     }
   }
