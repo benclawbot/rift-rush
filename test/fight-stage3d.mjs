@@ -13,7 +13,7 @@ test('all rooms cover the padded fight floor and retain original projection',()=
   for(const id of [0,1,2]){
     const s=new T.Scene(), stage=createStage3D(T,s,id,{plate:texture});
     const floor=stage.root.getObjectByName('Footing');
-    assert.equal(floor.material.map.image,texture);
+    assert.equal(floor.material.map,null); // ground light and scale are authored in world units
     assert.equal(floor.receiveShadow,true);
     const vs=floor.geometry.attributes.position, n=floor.geometry.attributes.normal;
     const ndc=new T.Box3();

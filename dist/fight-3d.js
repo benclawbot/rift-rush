@@ -37,11 +37,11 @@ export class FightRenderBudget{
 }
 
 export class Fight3D {
-  constructor(plates=[]){
+  constructor(plates=[],{quality}={}){
     this.plates=plates;
     this.motionPreference=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
     const compact=globalThis.matchMedia?.('(pointer: coarse)').matches ?? false;
-    const pref=new URLSearchParams(globalThis.location?.search||'').get('quality');
+    const pref=quality??new URLSearchParams(globalThis.location?.search||'').get('quality');
     this.quality=chooseFightQuality({compact,threads:globalThis.navigator?.hardwareConcurrency||6,pref});
     const tier=qualityTiers[this.quality];
     this.budget=new FightRenderBudget(tier.pixels);
@@ -89,7 +89,7 @@ export class Fight3D {
     this.scene.add(this.hemisphere,this.key,this.key.target,this.rim,this.fill,this.contactLight);
     this.models=[];
     this.practicals=Array.from({length:this.quality==='high'?2:this.quality==='medium'?1:0},()=>new THREE.PointLight(0xffffff,0,820,2));
-    this.scene.add(...this.practicals);
+    if(this.practicals.length)this.scene.add(...this.practicals);
   }
   setStage(index){
     const reduced=this.motionPreference?.matches??false;
@@ -154,8 +154,9 @@ export class Fight3D {
       this.rim.intensity=l.rimPower+weather*.94;
       this.environment?.update?.(t,Math.round(t*60));
       const models=fighters.map((f,i)=>this.fighter(i,f.id,Boolean(f.alt)));
-      const poses=fighters.map((f,i)=>pose3D(f,motions[i],t,models[i].plants,presentation[i]));
       const yaws=fighters.map((f,i)=>steppedPivot(models[i].turn,f,Math.round(t*60),reduced));
+      const poses=fighters.map((f,i)=>pose3D(f,motions[i],t,models[i].plants,
+        {...presentation[i],cameraOpen:(1-Math.cos(yaws[i]))*.5}));
       for(let i=0;i<fighters.length;i++)plantDuringPivot(models[i].turn,fighters[i],poses[i],yaws[i]);
       const visual=reconcileContact(fighters,poses,yaws,hit);
       this.contactLight.intensity=hit&&!reduced?hit.energy*(hit.kind==='block'?1150:2800):0;
@@ -200,5 +201,6 @@ export class Fight3D {
     this.models.length=0;
     this.key.shadow.dispose();
     this.renderer.dispose();
+    this.renderer.forceContextLoss?.();
   }
 }

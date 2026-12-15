@@ -146,6 +146,14 @@ function cancelRoute(fighter,destination){
   return (a.connected&&policy.hit.includes(destination))||(a.blocked&&!a.connected&&policy.block.includes(destination));
 }
 
+export const BEGINNER_DIFFICULTY=3;
+const PRACTICE_AI={
+  // Warning before attack animation, then a pause after authored recovery.
+  introduction:{warning:19,warningJitter:9,rest:31,restJitter:13,guard:.045,wait:.10,heavy:0},
+  beginner:{warning:15,warningJitter:8,rest:26,restJitter:11,guard:.075,wait:.09,heavy:.06},
+  easy:{warning:6,warningJitter:7,rest:10,restJitter:11,guard:.17,wait:.06,heavy:.26},
+};
+
 const AI_LEVELS = [
   { delay: 18, jitter: 12, guard: 0.27, combo: 0.38, jump: 0.12, dash: 0.08 },
   { delay: 12, jitter: 8, guard: 0.53, combo: 0.72, jump: 0.19, dash: 0.14 },
@@ -188,9 +196,10 @@ function createFighter(id, index, mirror) {
 }
 
 export class Combat {
-  constructor({ p1 = 0, p2 = 1, mode = 'arcade', difficulty = 1, onEvent = () => {}, seed } = {}) {
+  constructor({ p1 = 0, p2 = 1, mode = 'arcade', difficulty = BEGINNER_DIFFICULTY, bout = 0, onEvent = () => {}, seed } = {}) {
     this.mode = mode;
-    this.difficulty = clamp(Math.round(difficulty) || 0, 0, 2);
+    this.difficulty=clamp(Math.round(difficulty)||0,0,BEGINNER_DIFFICULTY);
+    this.bout=Math.max(0,Math.trunc(bout)||0);
     this.onEvent = onEvent;
     this.fighters = [createFighter(p1, 0, p1 === p2), createFighter(p2, 1, p1 === p2)];
     this.projectiles = [];
@@ -668,6 +677,61 @@ export class Combat {
     return this.seed / 4294967296;
   }
 
+  // Accessible levels do not read the player's input. They choose one move,
+  // show its intent, commit, and leave a real time window to punish recovery.
+  practiceInput(fighter,opponent){
+    const ai=this.ai, frame=this.frame;
+    const easy=this.difficulty===0;
+    const tune=easy?PRACTICE_AI.easy:this.bout===0?PRACTICE_AI.introduction:PRACTICE_AI.beginner;
+    const roll=(low,range)=>low+Math.floor((range+1)*this.random());
+    const distance=Math.abs(fighter.x-opponent.x);
+    const toward=fighter.x<opponent.x?'right':'left';
+    if(fighter.reaction){
+      ai.softPlan=null;ai.softGuardUntil=0;
+      ai.softWait=frame+(easy?6:13);
+      return {};
+    }
+    if(fighter.action){
+      if(ai.softAction!==fighter.action){
+        ai.softAction=fighter.action;
+        ai.softWait=frame+fighter.action.move.duration+roll(tune.rest,tune.restJitter);
+      }
+      return {};
+    }
+    if(!fighter.grounded||opponent.reaction?.pose==='down'){
+      ai.softPlan=null;ai.softGuardUntil=0;
+      return {};
+    }
+    if(frame<(ai.softGuardUntil||0))return {guard:true};
+    if(ai.softPlan){
+      const plan=ai.softPlan;
+      if(frame<plan.at)return {};
+      ai.softPlan=null;
+      if(distance>plan.reach+51){ai.softWait=frame+7;return {};}
+      return {[plan.button]:true};
+    }
+    if(frame<(ai.softWait||0))return {};
+
+    const punch=getMoveData(fighter.id,'punch').strikes[0].reach+fighter.config.reach;
+    const kick=getMoveData(fighter.id,'kick').strikes[0].reach+fighter.config.reach;
+    if(distance>Math.max(punch+4,kick-14))return {[toward]:true};
+
+    const choice=this.random();
+    if(choice<tune.guard){
+      ai.softGuardUntil=frame+roll(9,6);
+      ai.softWait=ai.softGuardUntil+7;
+      return {guard:true};
+    }
+    if(choice<tune.guard+tune.wait){ai.softWait=frame+roll(9,8);return {};}
+    const button=choice>1-tune.heavy?'heavy':
+      distance>punch-12||choice>.72?'kick':'punch';
+    const reach=getMoveData(fighter.id,button).strikes[0].reach+fighter.config.reach;
+    const duration=roll(tune.warning,tune.warningJitter);
+    ai.softPlan={button,reach,at:frame+duration};
+    this.emit('telegraph',1,fighter.x,fighter.y+137,{move:button,duration,facing:fighter.facing});
+    return {};
+  }
+
   cpuInput() {
     if (this.mode === 'training' && this.dummy !== 'cpu') {
       return this.dummy === 'guard' ? { guard: true } : {};
@@ -675,6 +739,15 @@ export class Combat {
     const ai = this.ai;
     if (this.hitstop) return ai.last || {};
     const [opponent, fighter] = this.fighters;
+    if(ai.lastDifficulty!==undefined&&ai.lastDifficulty!==this.difficulty){
+      ai.next=this.frame;ai.intent={};ai.action=null;ai.decision=null;
+      ai.softPlan=null;ai.softWait=0;ai.softGuardUntil=0;ai.softAction=null;
+    }
+    ai.lastDifficulty=this.difficulty;
+    if(this.difficulty===0||this.difficulty===BEGINNER_DIFFICULTY){
+      ai.last=this.practiceInput(fighter,opponent);
+      return ai.last;
+    }
     const tuning = AI_LEVELS[this.difficulty];
     const distance = Math.abs(opponent.x - fighter.x);
     const toward = opponent.x < fighter.x ? 'left' : 'right';

@@ -62,6 +62,9 @@ test('Chromium touch controls sit outside the picture and have usable tap areas'
     const movingAttack=await page.evaluate(()=>window.driver.sample()[0]);
     assert.ok(movingAttack.right&&movingAttack.kick,'two actual pointers must steer and kick together');
     await cdp.send('Input.dispatchTouchEvent',{type:'touchCancel',touchPoints:[]});
+    // The CDP acknowledgment can precede DOM pointercancel under load.
+    // Wait for the real held state, without draining the sampled edges.
+    await page.waitForFunction(()=>!window.driver.touch.right&&!window.driver.touch.kick,undefined,{timeout:1000});
     const afterCancel=await page.evaluate(()=>window.driver.sample()[0]);
     assert.ok(!afterCancel.right&&!afterCancel.kick,'browser cancellation clears both holds');
   }finally{await browser.close()}

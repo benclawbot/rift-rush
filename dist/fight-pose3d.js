@@ -3,6 +3,7 @@
 // Authored ankle and hand X/Y are copied from motion, never written back.
 import {sampleMotion,isAttack} from './motion.js';
 import {retargetArtPose} from './fighter-proportions.js';
+import {applyFightPerformance} from './fight-performance.js';
 
 const H=0,C=1,N=2,FE=3,FW=4,E=5,W=6,FK=7,FA=8,K=9,A=10;
 const styles=[
@@ -301,6 +302,8 @@ export function pose3D(f,motion,time=0,plantState,presentation={}) {
     (f.id===1&&(pose==='special'||pose==='super'));
   const land=landingAge(plantState,f,time,presentation.landAge);
   const acting=moveActing(f,j,pose,t,strike,legAttack,presentation,land,time);
+  const performance=applyFightPerformance(f,j,t);
+  for(const channel of Object.keys(performance))acting[channel]+=performance[channel];
   const contact=foot=>aerial||pose==='down'?0:ease((37-foot[1])/20);
   const plantN=contact(j[A]), plantF=contact(j[FA]);
   const {load,reset}=strike ? rhythm(f,t) : {load:0,reset:1};
@@ -308,9 +311,15 @@ export function pose3D(f,motion,time=0,plantState,presentation={}) {
   const sway=clamp((j[C][0]-j[H][0]-s.lean)/28,-1,1);
   const aimTorso=(strike ? (legAttack?-.30:.37)*load : 0)+(.16*sway-.12*stride)*reset;
   const aimHip=(strike ? (legAttack?.43:.22)*load : 0)+(-.11*sway+.16*stride)*reset;
-  const torsoYaw=clamp(s.torsoYaw+aimTorso+acting.twist,.46,1.61);
-  const hipYaw=clamp(s.hipYaw+aimHip+acting.hip,1.24,2.22);
-  const headYaw=s.torsoYaw+aimTorso*.32+acting.chin;
+  // A fighter changes which shoulder leads on the far stance. This is
+  // a counter-turn of the chest/eyes (not a reflection of the whole model)
+  // so the face and guard remain legible from either screen side.
+  const open=clamp(presentation.cameraOpen||0,0,1);
+  const torso=clamp(s.torsoYaw+aimTorso+acting.twist,.46,1.61);
+  const hips=clamp(s.hipYaw+aimHip+acting.hip,1.24,2.22);
+  const torsoYaw=lerp(torso,Math.PI-torso,open*.86);
+  const hipYaw=lerp(hips,Math.PI-hips,open*.63);
+  const headYaw=s.torsoYaw+aimTorso*.32+acting.chin+open*([.93,.86,1.02,1.14][f.id]??.93);
 
   // During a stance the mass moves between real sole centers. During a
   // strike blend the correction out until follow-through; don't drag a

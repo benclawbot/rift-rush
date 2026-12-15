@@ -346,3 +346,33 @@ test('a late queued normal starts after recovery, not as an expired cancel',()=>
   tick(combat,1,{heavy:true});assert.equal(one.action.name,'punch');
   until(combat,()=>one.action?.name==='heavy');assert.equal(one.action.frame,0);
 });
+
+test('beginner opens with a warning, real attacks, and a learnable recovery gap',()=>{
+  for(let p2=0;p2<4;p2++){
+    const events=[];let c;
+    c=new Combat({p2,difficulty:3,seed:29+p2,onEvent:e=>events.push({...e,tick:c.frame})});
+    c.fighters[0].x=520;c.fighters[1].x=626;
+    until(c,()=>events.filter(e=>e.type==='hit'&&e.owner===1).length>=2,470);
+    const cue=events.find(e=>e.type==='telegraph');
+    const swings=events.filter(e=>e.type==='swing'&&e.owner===1);
+    assert.ok(cue.duration>=19);
+    assert.ok(swings[0].tick-cue.tick>=cue.duration+6);
+    assert.ok(swings[1].tick-swings[0].tick>=49);
+    assert.ok(swings.every(s=>s.move==='punch'||s.move==='kick'));
+    assert.ok(c.fighters[0].hp<100);
+    until(c,()=>c.winner!==null,2400);
+    assert.equal(c.winner,1);
+  }
+});
+
+test('sparse approach-and-punch input can beat beginner across the roster',()=>{
+  for(const p1 of [0,1,2,3])for(const p2 of [0,1,2,3])for(const bout of [0,2]){
+    const c=new Combat({p1,p2,bout,difficulty:3,seed:89+91*bout+27*p1+74*p2});
+    const [p,e]=c.fighters;
+    for(let i=0;i<4000&&c.winner===null;i++){
+      const toward=p.x<e.x?'right':'left';
+      c.step([{[toward]:Math.abs(p.x-e.x)>131,punch:i%67===0}]);
+    }
+    assert.equal(c.winner,0,'beginner '+[p1,p2,bout]);
+  }
+});

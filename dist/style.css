@@ -487,3 +487,62 @@ h3{font-size:clamp(1.3rem,3.4vh,2.4rem)}
   #game[data-match-dom] #battle{top:calc(var(--fight-top) + var(--phone-status) + 2px);bottom:calc(var(--fight-bottom) + var(--touch-height) + var(--practice-readout) + 8px)}
   #practice-hud{width:calc(100% - 2 * var(--fight-side));bottom:calc(var(--fight-bottom) + var(--touch-height) + 3px)}
 }
+
+/* A real gesture recovers Web Audio; labels report engine state, not wishes. */
+.home-system{
+  position:absolute;top:max(8px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));
+  display:grid;justify-items:end;gap:4px;z-index:2;
+}
+.home-system .renderer-status{width:auto;padding:3px 8px;font-size:12px}
+.audio-status{
+  display:flex;gap:8px;align-items:center;justify-content:center;
+  padding:0 8px;background:#15101ff5;border:1px solid #e4ceff38;font-size:13px;color:#f1e4eb;
+}
+.audio-status button{
+  min-width:44px;min-height:44px;padding:0 8px;border-bottom:2px solid #ff996c;
+  font-weight:700;color:#ffccb1;white-space:nowrap;
+}
+.audio-status button:hover{color:#fff}
+.home-system .audio-status{flex-wrap:wrap;gap:0;justify-content:end}
+.home-system .audio-status>span{padding:0 3px}
+.system-status{
+  width:min(700px,90vw);display:flex;align-items:center;justify-content:center;
+  column-gap:8px;row-gap:4px;flex-wrap:wrap;
+}
+.system-status .renderer-status{width:auto;max-width:100%}
+[data-screen=options] .panel,.panel.shade:has(.system-status){gap:clamp(6px,1.9vh,24px)}
+.arcade-difficulty{
+  margin:0;padding:0 0 3px;min-inline-size:0;width:100%;border:0;text-align:left;
+}
+.arcade-difficulty legend{
+  padding:0;font-size:.72rem;letter-spacing:.09em;text-transform:uppercase;color:#edc3b1;
+}
+.arcade-difficulty>div{display:grid;grid-template-columns:repeat(4,1fr);gap:4px}
+.arcade-difficulty button{
+  min-height:44px;min-width:0;border:1px solid #cfb0d56b;background:#1f1629;
+  padding:0 4px;font-size:clamp(.73rem,1.3vw,.92rem);font-weight:700;text-transform:none;
+}
+.arcade-difficulty button[aria-pressed=true]{background:#ff9770;color:#211121;border-color:#ffd4ba}
+.arcade-difficulty small{display:block;margin-top:2px;color:#e2d4e5;font-size:11px;text-align:right}
+@media (orientation:portrait) and (max-height:640px){
+  .home-system .audio-status{flex-direction:column}
+  .home-system .audio-status>span{line-height:1.1;padding-top:3px}
+  .selection-panel:has(.arcade-difficulty)>.selection-workbench{gap:5px}
+  .selection-panel:has(.arcade-difficulty) .spotlight-art{max-height:clamp(96px,20svh,138px)}
+  .selection-panel:has(.arcade-difficulty) .selection-controls{gap:5px}
+}
+@media (orientation:landscape) and (max-height:520px){
+  .system-status .renderer-status{padding:4px 7px}
+  .system-status .audio-status button{min-height:32px}
+  .selection-panel:has(.arcade-difficulty) .select-spotlight .spotlight-art{max-height:clamp(90px,37vh,200px)}
+  .selection-panel:has(.arcade-difficulty) .selection-controls{gap:5px}
+}
+@media (orientation:landscape) and (max-height:380px){
+  .selection-panel:has(.arcade-difficulty) .pick{height:clamp(54px,17vh,68px);aspect-ratio:auto}
+  .selection-panel:has(.arcade-difficulty) .selection-info{margin-top:0}
+  .selection-panel:has(.arcade-difficulty) .selection-info p{font-size:.72rem}
+  .selection-panel:has(.arcade-difficulty) .select-spotlight .spotlight-art{max-height:clamp(90px,34vh,144px)}
+}
+@media (pointer:coarse){
+  .audio-status button,.system-status .audio-status button,[data-screen=pause] .row,[data-screen=options] .row{min-height:44px}
+}

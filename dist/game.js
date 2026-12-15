@@ -18,24 +18,84 @@ practiceStyle.textContent=`
 #utility [data-do="stop-practice"]{width:auto;min-height:44px;padding:0 .9em;font-weight:700}
 `;
 document.head.append(practiceStyle);
-const defaults={difficulty:1,music:5,effects:8,shake:!matchMedia('(prefers-reduced-motion: reduce)').matches,muted:false,swap:false};
+const graphicsModes=['auto','low','high','canvas'];
+const graphicsNames=['Auto','Performance','Detail','Canvas 2D'];
+const defaults={difficulty:3,graphics:'auto',music:5,effects:8,shake:!matchMedia('(prefers-reduced-motion: reduce)').matches,muted:false,swap:false};
 let prefs={...defaults};
 try {prefs={...prefs,...JSON.parse(localStorage.getItem('rift-options'))}}catch{}
+if(![0,1,2,3].includes(prefs.difficulty))prefs.difficulty=defaults.difficulty;
+if(!graphicsModes.includes(prefs.graphics))prefs.graphics=defaults.graphics;
 const save=()=>{try{localStorage.setItem('rift-options',JSON.stringify(prefs))}catch{}};
 const audio=new AudioEngine();
-const sound=()=>{audio.volume(prefs.music/10,prefs.effects/10);audio.mute(prefs.muted)};
-sound();
+const sound=()=>{audio.volume(prefs.music/10,prefs.effects/10);audio.mute(prefs.muted);paintAudioStatus()};
+audio.onStatusChange=paintAudioStatus;
 const arena=new Arena($('#battle'));
 const matchUI=new MatchUI(game);
 const menuPreview=new MenuPreview();
+const query=new URLSearchParams(location.search);
+const queryGraphics=query.get('render')==='2d'?'canvas':['low','medium','high'].includes(query.get('quality'))?query.get('quality'):null;
+let activeGraphics=queryGraphics??prefs.graphics;
+if(!queryGraphics&&activeGraphics!=='auto')void arena.setGraphics?.(activeGraphics);
+menuPreview.locked=activeGraphics==='canvas';
+function selectGraphics(choice){
+  activeGraphics=prefs.graphics=choice;save();
+  menuPreview.locked=choice==='canvas';
+  if(menuPreview.locked)menuPreview.stop();
+  void arena.setGraphics?.(choice);
+}
+
 function paintRendererStatus(){
-  const block=$('#renderer-status');if(!block)return;
   const {renderer,rendererReason}=arena.canvas.dataset;
   const mode=renderer==='loading-3d'&&arena.three?'ready-3d':renderer;
   const status=rendererLabel(mode,rendererReason,arena.three?.quality);
-  block.dataset.tone=status.tone;
-  block.querySelector('strong').textContent=status.name;
-  block.querySelector('span').textContent=status.detail;
+  game.querySelectorAll('[data-renderer-status]').forEach(block=>{
+    block.dataset.tone=status.tone;
+    block.querySelector('strong').textContent=status.name;
+    const detail=block.querySelector('span');
+    if(detail)detail.textContent=status.detail;
+  });
+}
+const soundLabels={
+  muted:['Sound muted','Unmute sound'],
+  locked:['Sound needs a tap','Enable sound'],
+  interrupted:['Sound interrupted','Retry sound'],
+  starting:['Starting sound…','Retry sound'],
+  running:['Sound ready','Mute sound'],
+  unavailable:['Web Audio unavailable',''],
+};
+function paintAudioStatus(){
+  const state=prefs.muted?'muted':(audio.getStatus?.()??'locked');
+  const [label,action]=state==='running'&&prefs.music===0&&prefs.effects===0
+    ?['Volume levels are 0%','Open audio settings']:(soundLabels[state]??soundLabels.locked);
+  game.querySelectorAll('[data-audio-status]').forEach(block=>{
+    block.dataset.audioState=state;
+    const desc=block.querySelector('[data-audio-label]');
+    if(desc.textContent!==label)desc.textContent=label;
+    const button=block.querySelector('button');
+    button.hidden=!action;
+    if(button.textContent!==action)button.textContent=action;
+    button.dataset.do=state==='running'&&prefs.music===0&&prefs.effects===0?'sound-options':'sound-enable';
+  });
+}
+const rendererStatus=(compact=false)=>'<div '+(compact?'':'id="renderer-status" ')+'class="renderer-status" data-renderer-status role="status" aria-label="Current graphics renderer">'+(compact?'':'<b>Graphics renderer</b>')+'<strong></strong>'+(compact?'':'<span></span>')+'</div>';
+const audioStatus=()=>'<div class="audio-status" data-audio-status><span data-audio-label role="status"></span><button data-do="sound-enable" type="button">Enable sound</button></div>';
+const systemStatus=()=>'<aside class="system-status" aria-label="Graphics and sound">'+rendererStatus()+audioStatus()+'</aside>';
+function refreshSystem(){
+  paintRendererStatus();paintAudioStatus();
+}
+function primeAudio(e){
+  if(!e.isTrusted||e.repeat||prefs.muted||e.target?.closest?.('[data-do="sound-enable"],[data-do="sound-options"],[data-do="mute"]'))return;
+  const state=audio.getStatus?.();
+  if(state==='running'||state==='unavailable')return;
+  void audio.unlock(e);
+}
+function toggleMute(e){
+  prefs.muted=!prefs.muted;sound();save();buttons();
+  if(!prefs.muted)void audio.unlock(e);
+}
+function requestAudio(e){
+  if(prefs.muted||audio.getStatus?.()==='running'){toggleMute(e);return;}
+  void audio.unlock(e);paintAudioStatus();
 }
 new MutationObserver(paintRendererStatus).observe(arena.canvas,{attributes:true,attributeFilter:['data-renderer','data-renderer-reason']});
 void arena.threeReady?.then(paintRendererStatus);
@@ -51,7 +111,22 @@ const input=new Input({
   onMap:()=>{if(!input.learning){audio.sfx('confirm');guide(2);notice('Controller mapping saved')}else{audio.sfx('move');mapContent()}}
 });
 const names=['arcade','versus','training','options'];
-const difficulties=['Easy','Normal','Hard'];
+const difficulties=['Easy','Normal','Hard','Beginner'];
+const difficultyOrder=[3,0,1,2];
+const difficultyTips=['Slower reactions','Standard opponent','Fast counters and longer combos','Recommended for a first run'];
+const cycleDifficulty=d=>difficultyOrder[(difficultyOrder.indexOf(prefs.difficulty)+d+4)%4];
+function setDifficulty(id){
+  if(!difficultyOrder.includes(id))return;
+  prefs.difficulty=id;save();
+  if(mode==='arcade'&&combat)combat.difficulty=id;
+  const picker=$('[data-difficulty-picker]');
+  if(picker){
+    picker.querySelectorAll('[data-difficulty]').forEach(el=>el.setAttribute('aria-pressed',String(Number(el.dataset.difficulty)===id)));
+    picker.querySelector('[data-difficulty-hint]').textContent=difficultyTips[id];
+  }
+}
+const difficultyPicker=()=>'<fieldset class="arcade-difficulty" data-difficulty-picker><legend>CPU difficulty</legend><div aria-label="CPU difficulty">'+difficultyOrder.map(id=>'<button type="button" data-difficulty="'+id+'" aria-pressed="'+(id===prefs.difficulty)+'">'+difficulties[id]+'</button>').join('')+'</div><small data-difficulty-hint>'+difficultyTips[prefs.difficulty]+'</small></fieldset>';
+
 const dummyModes=['stand','guard','cpu'];
 const training=new TrainingLab();
 let pausePanel='main';
@@ -124,8 +199,8 @@ function active(n,sfx=true){
 function home(){
   combat=null;training.clear();setView('home',homeIndex);
   choices=names.map((name,i)=>()=>{homeIndex=i;if(name==='options')options();else{mode=name;dummy=0;pick(0)}});
-  screen.innerHTML='<img class="logo" src="assets/logo.webp" alt="Rift Rush" draggable="false"><nav class="home-menu" aria-label="Main menu">'+names.map((name,i)=>'<button class="home-item" data-i="'+i+'">'+icon(name)+'<span>'+name+'</span></button>').join('')+'</nav>';
-  active(cursor,false);
+  screen.innerHTML='<img class="logo" src="assets/logo.webp" alt="Rift Rush" draggable="false"><nav class="home-menu" aria-label="Main menu">'+names.map((name,i)=>'<button class="home-item" data-i="'+i+'">'+icon(name)+'<span>'+name+'</span></button>').join('')+'</nav><aside class="home-system" aria-label="Graphics and sound">'+rendererStatus(true)+audioStatus()+'</aside>';
+  active(cursor,false);refreshSystem();
 }
 function head(label,title){return '<header><div class="kicker">'+label+'</div><h1>'+title+'</h1></header>'}
 function pick(player){
@@ -142,7 +217,7 @@ function pick(player){
   screen.innerHTML='<section class="panel selection-panel">'+head(modes[mode]+' &nbsp;/&nbsp; '+who,player===1&&mode==='training'?'Choose opponent':'Choose fighter')+
     '<div class="selection-workbench">'+spotlight('fighter')+'<div class="selection-controls"><div class="picks">'+roster.map((f,i)=>'<button class="pick" data-i="'+i+'" style="--accent:'+f.color+'"><span class="portrait" style="--x:'+(i%2*100)+'%;--y:'+(i>1?100:0)+'%"></span>'+
       (player===1&&picked[0]===i?'<span class="number locked">P1</span>':'')+'<span class="name">'+f.name+'</span></button>').join('')+
-    '</div><div class="selection-info"><div class="text"></div><button class="cta" data-do="ok">'+(mode==='arcade'?'Start arcade':'Confirm')+'</button></div></div></div></section>';
+    '</div>'+(mode==='arcade'?difficultyPicker():'')+'<div class="selection-info"><div class="text"></div><button class="cta" data-do="ok">'+(mode==='arcade'?'Start arcade':'Confirm')+'</button></div></div></div></section>';
   active(cursor,false);
 }
 function stageSelect(){
@@ -162,17 +237,18 @@ function rows(label,title,items,extra='',shade=false){
 function options(at=0){
   setView('options',at);
   const adjust=(name,fn)=>d=>{prefs[name]=fn(prefs[name],d);save();options(cursor)};
-  const cycle=(n,d)=> (n+d+3)%3,level=(v,d)=>Math.max(0,Math.min(10,v+d));
+  const level=(v,d)=>Math.max(0,Math.min(10,v+d));
   rows('System','Options',[
-    ['CPU difficulty',adjust('difficulty',cycle),difficulties[prefs.difficulty]],
+    ['CPU difficulty',d=>{setDifficulty(cycleDifficulty(d));options(cursor)},difficulties[prefs.difficulty]],
     ['Music',adjust('music',level),prefs.music*10+'%'],
     ['Sound effects',adjust('effects',level),prefs.effects*10+'%'],
     ['Screen shake',adjust('shake',v=>!v),prefs.shake?'On':'Off'],
+    ['Graphics quality',d=>{selectGraphics(graphicsModes[((graphicsModes.indexOf(activeGraphics)<0?(d===1?-1:0):graphicsModes.indexOf(activeGraphics))+d+4)%4]);options(cursor)},graphicsNames[graphicsModes.indexOf(activeGraphics)]??'Balanced'],
     ['First stick in versus',adjust('swap',v=>!v),prefs.swap?'Player 2':'Player 1'],
     ['Controls & moves',()=>openGuide() ],
     ['Main menu',home],
-  ],'<aside id="renderer-status" class="renderer-status" role="status" aria-label="Current graphics renderer"><b>Graphics renderer</b><strong></strong><span></span></aside>');
-  paintRendererStatus();
+  ],systemStatus());
+  refreshSystem();
 }
 function openGuide(){
   if(view==='fight')pause();
@@ -231,7 +307,7 @@ function back(){
       else if(returnTo==='result')result(returnIndex);
       else home();
       break;
-    case 'pause':if(pausePanel==='training')pause(1);else resume();break;
+    case 'pause':if(pausePanel==='training')pause(1);else if(pausePanel==='audio')pause();else resume();break;
     case 'result':home();break;
   }
 }
@@ -243,9 +319,8 @@ function perform(i=cursor,delta=1){
   if(row)choice[1](delta);else choice();
 }
 function nav(n,e){
-  audio.unlock();
   if(e?.code==='Enter'&&document.activeElement?.matches('button:focus-visible')){document.activeElement.click();return}
-  if(n==='mute'){prefs.muted=!prefs.muted;sound();save();buttons();return}
+  if(n==='mute'){toggleMute(e);return}
   if(n==='full'){fullscreen();return}
   if(n==='controls'){openGuide();return}
   if(view==='fight'){
@@ -279,7 +354,7 @@ async function fullscreen(){
   buttons();
 }
 document.addEventListener('fullscreenchange',buttons);
-window.addEventListener('pointerdown',()=>audio.unlock(),{passive:true});
+for(const type of ['touchend','pointerup','click','keydown'])window.addEventListener(type,primeAudio,{capture:true,passive:true});
 game.addEventListener('pointermove',e=>{
   if(e.pointerType==='touch'||(!e.movementX&&!e.movementY))return;
   const el=e.target.closest('[data-i]');if(el)active(+el.dataset.i);
@@ -291,6 +366,12 @@ game.addEventListener('click',e=>{
     if((view==='select'||view==='stage')&&i!==cursor){active(i);return;}
     const step=e.target.closest('[data-step]');perform(i,Number(step?.dataset.step)||1);
   }
+  else if(button.dataset.difficulty!==undefined){setDifficulty(Number(button.dataset.difficulty));audio.sfx('move');}
+  else if(button.dataset.do==='sound-enable')requestAudio(e);
+  else if(button.dataset.do==='mute')toggleMute(e);
+  else if(button.dataset.do==='sound-options'){
+    if(view==='pause')pausedAudioOptions();else options(1);
+  }
   else if(button.dataset.tab!==undefined){audio.sfx('move');guide(+button.dataset.tab)}
   else if(button.dataset.do)nav(button.dataset.do);
 });
@@ -301,7 +382,7 @@ function beginMatch(){
 function startRound(){
   frame=mode==='training'?38:-84;finish=0;
   const Simulation=mode==='training'?TrainingCombat:Combat;
-  combat=new Simulation({p1:picked[0],p2:picked[1],mode,difficulty:prefs.difficulty,onEvent:onCombat});
+  combat=new Simulation({p1:picked[0],p2:picked[1],mode,difficulty:prefs.difficulty,bout:mode==='arcade'?bout:0,onEvent:onCombat});
   if(mode==='training')training.resetHistory();
   combat.dummy=dummyModes[dummy];
   arena.reset(stage);
@@ -354,10 +435,20 @@ function pause(at=0){
   setView('pause',at);
   const opts=[['Resume',resume]];
   if(mode==='training')opts.push(['Training controls',()=>trainingMenu()]);
+  if(mode==='arcade')opts.push(['CPU difficulty',d=>{setDifficulty(cycleDifficulty(d));pause(cursor)},difficulties[prefs.difficulty]]);
   opts.push(['Controls & moves',openGuide]);
   opts.push([mode==='training'?'Reset positions':'Restart match',()=>{training.stop();beginMatch()}],
     ['Change fighters',()=>{training.clear();pick(0)}],['Main menu',home]);
-  rows(stages[stage],'Paused',opts,'',true);
+  rows(stages[stage],'Paused',opts,systemStatus(),true);refreshSystem();
+}
+function pausedAudioOptions(at=0){
+  pausePanel='audio';setView('pause',at);
+  const slider=(key,d)=>{prefs[key]=Math.max(0,Math.min(10,prefs[key]+d));audio.volume(prefs.music/33,prefs.effects/10);save();pausedAudioOptions(cursor)};
+  rows('System','Audio',[
+    ['Music',d=>slider('music',d),prefs.music*10+'%'],
+    ['Sound effects',d=>slider('effects',d),prefs.effects*10+'%'],
+    ['Back to pause',()=>pause()],
+  ],systemStatus(),true);refreshSystem();
 }
 function stopPractice(){
   const recording=training.mode==='recording';
@@ -413,4 +504,4 @@ function render(time){
 window.addEventListener('blur',()=>{if(view==='fight')pause()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden && view==='fight')pause()});
 $('#embers').innerHTML=Array.from({length:39},()=>'<b style="left:'+Math.random()*99+'%;top:'+(15+Math.random()*104)+'%;--len:'+(2+Math.random()**3*16)+'px;--d:'+(3+Math.random()*6)+'s;--delay:-'+Math.random()*10+'s"></b>').join('');
-home();requestAnimationFrame(render);
+sound();home();requestAnimationFrame(render);

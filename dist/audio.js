@@ -210,6 +210,22 @@ export function combatCue(event = {}) {
   };
 }
 
+const ACTIVATION_EVENTS = new Set(["touchend", "pointerup", "click", "keydown"]);
+const activeGesture = (event) => {
+  if (event?.isTrusted === false || event?.repeat || event?.key === "Escape") return false;
+  if (event?.type === "pointerdown" && event.pointerType !== "mouse") return false;
+  // Trusted release and click events cover browsers without UserActivation,
+  // and WebKit hosts that omit it on release after pointer capture.
+  return globalThis.navigator?.userActivation?.isActive === true ||
+    (event?.isTrusted === true && (ACTIVATION_EVENTS.has(event.type) || event.type === "pointerdown"));
+};
+const decodeAudio = (context, data) => new Promise((resolve, reject) => {
+  // Old WebKit uses callbacks. New browsers accept the callbacks and return
+  // the same result as a promise. Fit both forms without a second decode.
+  const pending = context.decodeAudioData(data, resolve, reject);
+  pending?.then?.(resolve, reject);
+});
+
 export class AudioEngine {
   constructor() {
     this.context = null;
@@ -231,27 +247,97 @@ export class AudioEngine {
     this.ambience = null;
     this.impactDuckUntil = 0;
     this.impactDuckLevel = 1;
+    this.onStatusChange = null;
+    this.lastStatus = "";
+    this.everRunning = false;
+    this.pageParked = false;
+    this.hooked = false;
     this.onVisibility = this.onVisibility.bind(this);
+    this.onPageHide = () => { this.pageParked = true; this.park(); };
+    this.onPageShow = () => {
+      this.pageParked = false;
+      if (!this.hidden()) void this.resume();
+    };
+    this.onFocus = () => { if (!this.hidden() && this.everRunning) void this.resume(); };
   }
 
-  unlock() {
-    if (typeof window === "undefined") return;
-    if (!this.context) {
+  hidden() {
+    return this.pageParked || !!globalThis.document?.hidden;
+  }
+
+  getStatus() {
+    if (this.muted) return "muted";
+    if (this.context?.state === "running" && !this.hidden()) return "running";
+    if (this.resumePending) return "starting";
+    if (this.everRunning) return "interrupted";
+    if (!globalThis.window?.AudioContext && !globalThis.window?.webkitAudioContext) {
+      return this.context ? "locked" : "unavailable";
+    }
+    return "locked";
+  }
+
+  reportStatus() {
+    const status = this.getStatus();
+    if (status !== this.lastStatus) {
+      this.lastStatus = status;
+      this.onStatusChange?.(status);
+    }
+  }
+
+  unlock(event) {
+    if (typeof window === "undefined" || this.hidden()) return Promise.resolve(false);
+    const gesture = activeGesture(event);
+    if (!this.context || this.context.state === "closed") {
+      if (!gesture) return Promise.resolve(false);
       const Context = window.AudioContext || window.webkitAudioContext;
-      if (!Context) return;
+      if (!Context) { this.reportStatus(); return Promise.resolve(false); }
       try {
-        this.context = new Context();
+        if (this.context?.state === "closed") {
+          this.park();
+          this.resumePending = null;
+          this.suspendPending = null;
+        }
+        const context = this.context = new Context();
+        this.primedContext = null;
         this.createMixer();
-        document.addEventListener("visibilitychange", this.onVisibility);
-        this.loadSamples();
+        if (!this.hooked) {
+          document.addEventListener("visibilitychange", this.onVisibility);
+          window.addEventListener("pagehide", this.onPageHide);
+          window.addEventListener("pageshow", this.onPageShow);
+          window.addEventListener("focus", this.onFocus);
+          this.hooked = true;
+        }
+        context.addEventListener?.("statechange", () => {
+          if (context !== this.context) return;
+          if (context.state === "running" && !this.hidden()) this.resumed(context);
+          else if (context.state === "running") this.park();
+          else this.reportStatus();
+        });
+        // Defer asset requests until after native resume starts in this
+        // exact gesture handler. The context and graph are created only once.
+        queueMicrotask(() => { if (this.context === context) void this.loadSamples(); });
       } catch {
         const context = this.context;
         this.context = null;
-        context?.close()?.catch(() => {});
-        return;
+        context?.close?.()?.catch?.(() => {});
+        this.reportStatus();
+        return Promise.resolve(false);
       }
     }
-    if (!document.hidden) this.resume();
+    if (!gesture && !this.everRunning && this.context.state !== "running") return Promise.resolve(false);
+    // resume() and the silent sample start before returning to the event loop.
+    const pending = this.resume({ gesture });
+    if (gesture && this.primedContext !== this.context) {
+      try {
+        const context = this.context, source = context.createBufferSource();
+        source.buffer = context.createBuffer(1, 1, context.sampleRate);
+        source.connect(context.destination);
+        source.onended = () => source.disconnect();
+        source.start();
+        this.primedContext = context;
+      } catch { /* resume is still sufficient on browsers without this path */ }
+    }
+    return pending;
   }
 
   music(scene) {
@@ -273,6 +359,7 @@ export class AudioEngine {
   mute(muted) {
     this.muted = Boolean(muted);
     this.updateMixer();
+    this.reportStatus();
   }
 
   createMixer() {
@@ -317,8 +404,8 @@ export class AudioEngine {
         const response = await fetch(url);
         if (!response.ok) return;
         const bytes = await response.arrayBuffer();
-        const sample = await context.decodeAudioData(bytes);
-        this.samples.set(name, sample);
+        const sample = await decodeAudio(context, bytes);
+        if (this.context === context) this.samples.set(name, sample);
       } catch {
         // Keep synthesized feedback available when a clip cannot be loaded.
       }
@@ -333,74 +420,114 @@ export class AudioEngine {
     this.output.gain.setTargetAtTime(this.muted ? 0 : 0.83, now, 0.025);
   }
 
-  resume() {
+  resumed(context) {
+    if (context !== this.context || context.state !== "running" || this.hidden()) return false;
+    this.everRunning = true;
+    if (!this.track) this.startTrack();
+    else if (!this.track.source && this.timer === null && !this.track.fallback) this.startSynth(this.track);
+    const effect = this.pendingEffect;
+    this.pendingEffect = null;
+    if (effect && Date.now() - effect.requested < 350) this.sfx(effect.name, effect.opts);
+    this.reportStatus();
+    return true;
+  }
+
+  resume({ gesture = false } = {}) {
     const context = this.context;
-    if (this.suspendPending) return;
-    if (context.state === "running") {
-      if (!this.track) this.startTrack();
-      return;
+    if (!context || context.state === "closed" || this.hidden() || (this.suspendPending && !gesture)) {
+      return Promise.resolve(false);
     }
-    if (this.resumePending) return;
-    this.resumePending = context.resume()
-      .then(() => {
-        if (document.hidden) {
-          this.suspend();
-          return;
-        }
-        if (!this.track) this.startTrack();
-        const effect = this.pendingEffect;
-        this.pendingEffect = null;
-        if (effect && Date.now() - effect.requested < 350) this.sfx(effect.name, effect.opts);
-      })
-      .catch(() => {})
-      .finally(() => { this.resumePending = null; });
+    if (context.state === "running" && !this.suspendPending) {
+      return Promise.resolve(this.resumed(context));
+    }
+    const at = Date.now();
+    const older = this.resumePending;
+    // Untrusted autoplay promises may never settle. A real new gesture is
+    // allowed to supersede them. Coalesce pointerup, touchend and click from
+    // the same tap, but never make later taps wait forever.
+    if (older && (!gesture || (older.gesture && at - older.at < 125))) return older.promise;
+    const attempt = { at, gesture };
+    this.resumePending = attempt;
+    let resolve;
+    const promise = attempt.promise = new Promise(done => { resolve = done; });
+    let timeout;
+    const done = () => {
+      clearTimeout(timeout);
+      if (this.resumePending === attempt) this.resumePending = null;
+      const ok = this.resumed(context);
+      this.reportStatus();
+      resolve(ok);
+    };
+    timeout = setTimeout(done, 850);
+    try {
+      Promise.resolve(context.resume()).then(done, done);
+    } catch {
+      done();
+    }
+    this.reportStatus();
+    return promise;
   }
 
   suspend() {
-    if (this.suspendPending || this.context.state !== "running") return;
-    this.suspendPending = this.context.suspend()
-      .catch(() => {})
-      .finally(() => {
+    const context = this.context;
+    if (this.suspendPending || context?.state !== "running") return;
+    try {
+      this.suspendPending = Promise.resolve(context.suspend()).catch(() => {}).finally(() => {
+        if (context !== this.context) return;
         this.suspendPending = null;
-        if (!document.hidden) this.resume();
+        if (!this.hidden()) void this.resume();
       });
+    } catch { this.reportStatus(); }
+  }
+
+  park() {
+    if (!this.context) return;
+    this.pendingEffect = null;
+    const speech = this.announcement;
+    this.announcement = null;
+    try { speech?.stop(); } catch { /* ended during the visibility event */ }
+    const gain = this.speechDuck?.gain, now = this.context.currentTime;
+    if (gain) {
+      this.holdParam(gain, now);
+      gain.setTargetAtTime(1, now, 0.045);
+    }
+    if (this.track?.source) {
+      this.fightOffset = Math.max(0, now - this.track.origin) % this.track.period;
+    }
+    this.stopTrack(true);
+    this.stopAmbience(true);
+    this.resetDucking();
+    this.suspend();
+    this.reportStatus();
   }
 
   onVisibility() {
-    if (document.hidden) {
-      this.pendingEffect = null;
-      this.announcement?.stop();
-      if (this.track?.source) {
-        this.fightOffset = (this.context.currentTime - this.track.origin) % this.track.period;
-      }
-      this.stopTrack();
-      this.stopAmbience(true);
-      this.resetDucking();
-      this.suspend();
-    } else {
-      this.resume();
-    }
+    if (this.hidden()) this.park();
+    else void this.resume();
   }
 
-  stopTrack() {
+  stopTrack(immediate = false) {
     if (this.timer !== null) {
       clearInterval(this.timer);
       this.timer = null;
     }
     if (!this.track) return;
     const { bus, source, request, fallback } = this.track;
+    this.track = null;
     clearTimeout(fallback);
     request?.abort();
     const now = this.context.currentTime;
-    bus.gain.setTargetAtTime(0, now, 0.045);
-    source?.stop(now + 0.25);
-    setTimeout(() => bus.disconnect(), 260);
-    this.track = null;
+    try { source?.stop(now + (immediate ? 0 : 0.25)); } catch { /* source already ended */ }
+    if (immediate) bus.disconnect();
+    else {
+      bus.gain.setTargetAtTime(0, now, 0.045);
+      setTimeout(() => bus.disconnect(), 260);
+    }
   }
 
   startTrack() {
     this.stopTrack();
-    if (this.scene === "off" || !this.context || this.context.state !== "running" || document.hidden) {
+    if (this.scene === "off" || !this.context || this.context.state !== "running" || this.hidden()) {
       this.stopAmbience();
       return;
     }
@@ -419,10 +546,13 @@ export class AudioEngine {
       this.startSynth(track);
       return;
     }
-    // The opening round announcement covers the usual download. Keep the
-    // procedural score available on slow networks and if decoding fails.
-    track.fallback = setTimeout(() => this.startSynth(track), 1400);
-    this.playFightMusic(track, music);
+    // Very brief wait for a cached decode. Slow, rejected and even hung
+    // responses fall back promptly; a late successful decode crossfades.
+    track.fallback = setTimeout(() => {
+      track.fallback = null;
+      this.startSynth(track);
+    }, 280);
+    void this.playFightMusic(track, music);
   }
 
   resetDucking() {
@@ -525,7 +655,8 @@ export class AudioEngine {
   }
 
   startSynth(track) {
-    if (this.track !== track || this.timer !== null || track.source) return;
+    if (this.track !== track || this.timer !== null || track.source ||
+        this.context.state !== "running" || this.hidden()) return;
     track.next = this.context.currentTime + 0.027;
     this.schedule();
     this.timer = setInterval(() => this.schedule(), 24);
@@ -541,9 +672,9 @@ export class AudioEngine {
         if (!res.ok) throw new Error("Fight music unavailable");
         const data = await res.arrayBuffer();
         if (track !== this.track) return;
-        const buffer = await ctx.decodeAudioData(data);
+        const buffer = await decodeAudio(ctx, data);
         // Decode cannot be aborted. Never revive a score after leaving a fight.
-        if (track !== this.track) return;
+        if (track !== this.track || this.hidden()) return;
         if (buffer.duration < 0.1 + frames / 44100) throw new Error("Incomplete fight music");
         this.fightBuffer = buffer; // Keep only the current stage for tab resume.
       }
@@ -564,6 +695,7 @@ export class AudioEngine {
       this.track = { bus, source, origin: now - this.fightOffset, period: frames / 44100 };
     } catch {
       clearTimeout(track.fallback);
+      track.fallback = null;
       this.startSynth(track);
     }
   }
@@ -677,7 +809,7 @@ export class AudioEngine {
 
   sfx(name, opts = {}) {
     opts ??= {};
-    if (!this.context || this.muted || this.effectsVolume <= 0 || document.hidden) return;
+    if (!this.context || this.muted || this.effectsVolume <= 0 || this.hidden()) return;
     if (this.context.state !== "running") {
       if (this.resumePending) this.pendingEffect = { name, opts, requested: Date.now() };
       return;

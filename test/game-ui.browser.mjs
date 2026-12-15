@@ -97,3 +97,90 @@ test('Rift Rush mobile layout, preview, and 3D vs Canvas training state',{
     await mobile3D.close();
   }finally{await browser.close()}
 });
+
+test('Android touch sound recovery and Arcade difficulty persist without unmuting saved prefs',{
+  skip:executablePath?false:'Set RIFT_BROWSER_EXECUTABLE and install Playwright for browser UI QA.',
+  timeout:35000,
+},async()=>{
+  const {chromium}=require('playwright');
+  const browser=await chromium.launch({executablePath,args:['--no-sandbox','--autoplay-policy=user-gesture-required']});
+  try{
+    const page=await browser.newPage({viewport:{width:320,height:568},hasTouch:true,isMobile:true,reducedMotion:'reduce'});
+    await page.addInitScript(()=>{
+      const Audio=window.AudioContext;
+      if(Audio)window.AudioContext=class extends Audio{
+        constructor(...args){super(...args);window.lastAudio=this;}
+      };
+    });
+    await page.route(site+'/**',async route=>{
+      const path=new URL(route.request().url()).pathname;
+      return route.fulfill({path:fileURLToPath(new URL(path==='/'?'index.html':path.slice(1),dist))});
+    });
+    await page.goto(site+'/?render=2d');
+    await page.getByText('Sound needs a tap',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>Boolean(window.lastAudio)),false);
+    await page.getByRole('button',{name:'Enable sound',exact:true}).tap();
+    await page.getByText('Sound ready',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>window.lastAudio.state),'running');
+    await page.evaluate(()=>window.lastAudio.suspend());
+    await page.getByText('Sound interrupted',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Retry sound',exact:true}).tap();
+    await page.waitForFunction(()=>window.lastAudio.state==='running');
+    await page.getByRole('button',{name:'Mute sound',exact:true}).tap();
+    await page.getByText('Sound muted',{exact:true}).waitFor();
+    await page.reload();
+    await page.getByText('Sound muted',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'arcade',exact:true}).tap();
+    assert.equal(await page.evaluate(()=>Boolean(window.lastAudio)),false,'normal Arcade taps do not unmute a saved preference');
+    assert.equal(await page.getByRole('button',{name:'Beginner',exact:true}).getAttribute('aria-pressed'),'true');
+    const assertArcadeFit=async()=>{
+      const box=await page.locator('.cta').boundingBox();
+      const button=await page.getByRole('button',{name:'Beginner',exact:true}).boundingBox();
+      const viewport=page.viewportSize();
+      assert.ok(button.height>=44,'difficulty control is too short for touch');
+      assert.ok(box.y>=0&&box.y+box.height<viewport.height,'start action clipped at '+JSON.stringify(viewport));
+      assert.ok(await page.locator('.cta').evaluate(el=>{const b=el.getBoundingClientRect();return el===document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)}),'start action covered at '+JSON.stringify(viewport));
+    };
+    await assertArcadeFit();
+    await photo(page,'arcade-beginner-320');
+    await page.setViewportSize({width:568,height:320});
+    await assertArcadeFit();
+    await photo(page,'arcade-beginner-landscape');
+    await page.setViewportSize({width:390,height:844});
+    await page.getByRole('button',{name:'Normal',exact:true}).tap();
+    assert.equal(await page.getByRole('button',{name:'Normal',exact:true}).getAttribute('aria-pressed'),'true');
+    await page.getByRole('button',{name:'Start arcade',exact:true}).tap();
+    await page.getByRole('button',{name:'Pause',exact:true}).tap();
+    await page.getByRole('heading',{name:'Paused',exact:true}).waitFor();
+    await page.getByRole('button',{name:/CPU difficulty Normal/}).tap();
+    await page.getByRole('button',{name:/CPU difficulty Hard/}).waitFor();
+    await page.getByText('Requested 2D mode.',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'Unmute sound',exact:true}).tap();
+    await page.getByText('Sound ready',{exact:true}).waitFor();
+    const saves=await page.evaluate(()=>JSON.parse(localStorage.getItem('rift-options')));
+    assert.equal(saves.difficulty,2);assert.equal(saves.muted,false);
+    await photo(page,'arcade-pause-audio');
+  }finally{await browser.close()}
+});
+
+test('Graphics Options intentionally switch Canvas and persist explicit renderer choice',{
+  skip:executablePath?false:'Set RIFT_BROWSER_EXECUTABLE and install Playwright for browser UI QA.',
+  timeout:30000,
+},async()=>{
+  const {chromium}=require('playwright');
+  const browser=await chromium.launch({executablePath,args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
+  try{
+    const page=await gamePage(browser,{viewport:{width:390,height:844},hasTouch:true,isMobile:true,reducedMotion:'reduce'});
+    await page.locator('.home-item').nth(3).tap();
+    await page.getByText('WebGL 3D ready',{exact:true}).waitFor();
+    await page.getByRole('button',{name:/Graphics quality Auto/}).locator('[data-step="-1"]').tap();
+    await page.getByText('Requested 2D mode.',{exact:true}).waitFor();
+    assert.equal(await page.locator('#battle').getAttribute('data-renderer'),'canvas-2d');
+    await page.reload();
+    await page.getByText('Canvas',{exact:true}).waitFor();
+    await page.locator('.home-item').nth(3).tap();
+    await page.getByRole('button',{name:/Graphics quality Canvas 2D/}).locator('[data-step="1"]').tap();
+    await page.getByText('WebGL 3D ready',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('rift-options')).graphics),'auto');
+  }finally{await browser.close()}
+});

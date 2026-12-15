@@ -131,3 +131,17 @@ test('active armor response is transient and never steals an authored stroke',()
   for(const i of [4,6,8,10])assert.deepEqual(live.j[i].slice(0,2),base.j[i].slice(0,2));
   assert.deepEqual(past,base);
 });
+
+test('the reversed visual stance opens its chest toward the camera without shifting strike contacts',()=>{
+  for(let id=0;id<4;id++){
+    const c=new Combat({p1:id,mode:'versus'});
+    const f=c.fighters[0];f.facing=-1;
+    c.step([{heavy:true},{}]);
+    f.action.frame=f.action.move.strikes[0].frame;
+    const m=sampleMotion(f,.4),a=pose3D(f,m,.4),b=pose3D(f,m,.4,undefined,{cameraOpen:1});
+    assert.ok(Math.abs(b.torsoYaw-(Math.PI-a.torsoYaw))<=Math.abs(a.torsoYaw-(Math.PI-a.torsoYaw))*.15+.001);
+    assert.ok(b.headYaw>=a.headYaw+.8);
+    for(const endpoint of [4,6,8,10])
+      assert.deepEqual(b.j[endpoint].slice(0,2),a.j[endpoint].slice(0,2),id+' endpoint '+endpoint);
+  }
+});

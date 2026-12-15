@@ -1,16 +1,10 @@
 import * as T from './vendor/three.module.js';
 import {createFighterModel} from './fight-models3d.js';
-import {createStage3D} from './fight-stage3d.js';
+import {createStage3D,STAGE_LIGHT_RIGS} from './fight-stage3d.js';
 import {pose3D} from './fight-pose3d.js';
 import {sampleMotion} from './motion.js';
 import {Combat} from './combat.js';
-import {cutStage,depthForFrame,drawDepthPlates} from './stage-depth.js';
-
-const styles=[
-  [0xe5efff,0xff62b3,0x665276],
-  [0xffe1a6,0xff996b,0x995b43],
-  [0xdef7ff,0x61ffd7,0x466175],
-];
+import {cutStageBackdrop,depthForFrame,drawStageBackdrop,drawDepthPlates} from './stage-depth.js';
 
 export class Preview3D {
   constructor(){
@@ -47,9 +41,10 @@ export class Preview3D {
     if(kind==='fighter'){
       this.camera.position.set(430,236,900);
       this.camera.lookAt(0,185,0);
-      this.camera.fov=27;
+      this.camera.fov=25.5;
       this.rim.position.set(-500,330,-410);
       this.key.color.setHex(0xe5efff);this.rim.color.setHex(0xffa877);this.bounce.groundColor.setHex(0x555168);
+      this.bounce.color.setHex(0xdfeeff);this.bounce.intensity=1.8;this.key.intensity=3;this.rim.intensity=1.7;
       this.fighter=new Combat({p1:id,seed:31}).fighters[0];
       this.fighter.poseFrames=30;
       this.model=createFighterModel(T,id);
@@ -58,13 +53,15 @@ export class Preview3D {
       const plate=new Image();plate.src='assets/arena'+id+'.webp';
       await plate.decode();
       if(ticket!==this.ticket)return false;
-      this.back=plate;this.plates=cutStage(plate,id);
+      this.back=plate;this.plates=cutStageBackdrop(plate,id);
       this.stage=createStage3D(T,this.scene,id,{plate,quality:'low',reduced:true});
       this.rim.position.set(940,385,-410);
       this.camera.position.set(640,247,2000);this.camera.lookAt(640,247,0);
       this.camera.fov=2*Math.atan(360/2000)*180/Math.PI;
-      const [key,rim,bounce]=styles[id];this.key.color.setHex(key);
-      this.rim.color.setHex(rim);this.bounce.groundColor.setHex(bounce);
+      const light=STAGE_LIGHT_RIGS[id];
+      this.key.color.setHex(light.key);this.key.position.fromArray(light.source);this.key.intensity=light.keyPower;
+      this.rim.color.setHex(light.rim);this.rim.position.fromArray(light.rimSource);this.rim.intensity=light.rimPower;
+      this.bounce.color.setHex(light.sky);this.bounce.groundColor.setHex(light.bounce);this.bounce.intensity=light.hemiPower;
     }
     this.camera.updateProjectionMatrix();
     this.ready=true;
@@ -85,7 +82,10 @@ export class Preview3D {
     c.clearRect(0,0,width,height);
     if(this.back){
       c.save();c.scale(width/1280,height/720);
-      drawDepthPlates(c,this.back,this.plates,depthForFrame(640,{scale:1,y:0},true));c.restore();
+      const lens=depthForFrame(640,{scale:1,y:0},true);
+      if(this.plates)drawStageBackdrop(c,this.plates,lens);
+      else drawDepthPlates(c,this.back,null,lens);
+      c.restore();
     }
     c.drawImage(this.canvas,0,0,width,height);
     return true;

@@ -86,3 +86,9 @@ The camera moves in the 3D scene itself while keeping effects anchored to combat
 #### V5 presentation
 
 Close-range guards and throws share a visual contact point and release pose. Fighter turns use an animated 3D pivot without changing the simulator's facing rules. Opening and knockout cues keep out of the fight, and the camera budgets room for high attacks while settling more gently after landings. In **Options**, the graphics status distinguishes WebGL 3D from Canvas compatibility mode and shows why a fallback happened when known. Browser hardware support still controls which mode is available.
+
+#### Sound and learning the game
+
+- On a phone, tap the sound control if audio is interrupted or the browser requires another gesture. **Enable sound** is a retry; **Mute** is a separate choice. Backgrounding the page should not restart your preference or silently unmute it.
+- Pick **Beginner** on the Arcade setup for slower, signposted attacks and time to reply. **Easy** keeps the more forgiving timing with a larger move set; **Normal** and **Hard** retain their existing behavior.
+- **Options → Graphics quality** switches between Auto, Performance, Detail, and Canvas 2D. Detail requires WebGL 2 and can cost battery or frame rate. If the graphics status says Canvas compatibility, the same matches are playable, but the rendered fighters and scenery are 2D.

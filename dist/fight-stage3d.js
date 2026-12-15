@@ -83,9 +83,9 @@ function surface(T,wood,stage){
 // Let the physical relief and fixture illumination interrupt the projected
 // art. Low frequency wear and strip lighting are scene-locked, not a screen
 // filter and not an expensive extra planar reflection render.
-function deckFinish(mat,stage,edge,time){
-  const wood=stage===1;
-  mat.customProgramCacheKey=()=>`rift-deck-v3:${stage}`;
+function deckFinish(mat,stage,edge,time,lean=false){
+  const wood=stage===1, urban=stage===0;
+  mat.customProgramCacheKey=()=>`rift-world-floor-v6:${stage}:${lean?1:0}`;
   mat.onBeforeCompile=shader=>{
     shader.uniforms.deckClock=time;
     shader.vertexShader=shader.vertexShader
@@ -94,29 +94,62 @@ function deckFinish(mat,stage,edge,time){
     shader.fragmentShader=shader.fragmentShader
       .replace('#include <common>',`#include <common>
 varying vec2 deckXZ;
-uniform float deckClock;`)
+uniform float deckClock;
+float deckRand(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float deckNoise(vec2 p){
+  vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);
+  return mix(mix(deckRand(i),deckRand(i+vec2(1,0)),f.x),
+    mix(deckRand(i+vec2(0,1)),deckRand(i+vec2(1)),f.x),f.y);
+}
+float practicalReflection(vec2 p,float x,float base,float spread) {
+  float depth=max(0.0,p.y-base);
+  float ray=abs(p.x-x-sin(p.y*.077+x*.016)*9.0);
+  float core=exp(-ray/(spread+depth*.067));
+  float breaks=.33+.67*smoothstep(.17,.83,deckNoise(p*vec2(.032,.104)));
+  return core*breaks*exp(-depth*.00176);
+}`)
       .replace('#include <map_fragment>',`#include <map_fragment>
 vec2 deck=deckXZ;
-vec2 grid=deck/vec2(${wood?'560.0,59.0':'146.0,175.0'});
+vec2 grid=deck/vec2(${wood?'394.0,48.0':urban?'185.0,227.0':'329.0,247.0'});
+float shift=floor(grid.y+.5)*${wood?'.621':urban?'.11':'.499'};
 float strip=abs(fract(grid.y+.5)-.5);
-float cell=abs(fract(grid.x+floor(grid.y+.5)*.42+.5)-.5);
-float seam=min(strip,cell*${wood?'3.0':'.92'});
-float cracks=1.0-smoothstep(.003,.017,seam+sin(deck.x*.07+deck.y*.13)*.003);
-float wear=.5+.5*sin(deck.x*.061+deck.y*.02)*sin(deck.y*.091-deck.x*.011);
-float panel=.5+.5*sin(floor(grid.x+floor(grid.y)*.42)*13.44+floor(grid.y)*7.31);
-diffuseColor.rgb*=.86+.09*wear+.14*panel-.24*cracks;
-${wood?'diffuseColor.rgb*=.94+.10*sin(deck.y*1.77+.6*sin(deck.x*.08));':''}`)
+float cell=abs(fract(grid.x+shift+.5)-.5);
+float seam=min(strip,cell*${wood?'5.4':'.92'});
+float grain=deckNoise(deck*${wood?'vec2(.041,.89)':'vec2(.43,.38)'});
+float macro=deckNoise(deck*vec2(.0031,.0043));
+float age=deckNoise(deck*.034);
+float fragments=${lean?'age':'deckNoise(deck*vec2(.009,.016))'};
+float puddle=smoothstep(.415,.68,macro*.64+fragments*.36)*(1.0-smoothstep(.04,.23,seam)*.1);
+float chips=smoothstep(.75,.91,grain)*(1.0-smoothstep(.013,.107,seam))*.35;
+float panel=deckRand(vec2(floor(grid.x+shift+.5),floor(grid.y+.5)));
+float cracks=1.0-smoothstep(.001,.018,seam+(age-.5)*.044);
+vec3 colorA=${wood?'vec3(.044,.019,.011)':urban?'vec3(.024,.027,.037)':'vec3(.025,.031,.033)'};
+vec3 colorB=${wood?'vec3(.123,.055,.024)':urban?'vec3(.073,.083,.097)':'vec3(.076,.088,.088)'};
+vec3 wearing=mix(colorA,colorB,.09+.37*age+.31*panel+.23*grain)-colorB*(.37*cracks);
+wearing+=vec3(.029,.022,.017)*chips;
+${wood?`float twist=sin(deck.x*.038+sin(deck.y*.131)*1.22);
+float knots=sin(deck.y*1.89+twist*.7+3.0*fragments);
+wearing*=.71+.42*grain+.15*smoothstep(-.24,.99,knots);
+wearing+=vec3(.024,.009,.002)*panel*smoothstep(.32,.61,age);`:`wearing*=.78+.29*grain+.23*age-puddle*.29;
+float surfaceTeal=smoothstep(.33,.72,macro);
+wearing+=vec3(.007,.012,.014)*surfaceTeal;`}
+diffuseColor.rgb=wearing;
+`)
+      .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+roughnessFactor=clamp(${wood?'.66-.17*grain+.24*cracks':urban?'.83-.65*puddle-.12*grain+.23*cracks':'.89-.52*puddle-.09*grain+.16*cracks'},.16,1.0);
+`)
       .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
-float fromEdge=max(0.0,deck.y-(${edge.toFixed(2)}));
-float lc=deck.x/${wood?'226.0':'248.0'};
-float spill=pow(clamp(1.0-2.0*abs(fract(lc+.5)-.5),0.0,1.0),3.0);
-float splash=.79+.14*sin(deck.x*.07+deck.y*.113)+.07*sin(deck.y*.16+deckClock*2.65);
-vec3 tint=${wood?'vec3(.79,.29,.064)':stage===0?'mix(vec3(.62,.13,.42),vec3(.15,.42,.56),step(.7,fract(floor(lc+.5)*.38)))':'vec3(.12,.38,.45)'};
-totalEmissiveRadiance+=tint*exp(-fromEdge*${wood?'.0083':'.0054'})*spill*splash*${wood?'.115':'.153'};
-float sideA=pow(max(0.0,1.0-length((deck-vec2(68.0,-390.0))/vec2(270.0,425.0))),2.3);
-float sideB=pow(max(0.0,1.0-length((deck-vec2(1194.0,-430.0))/vec2(330.0,720.0))),2.2);
-totalEmissiveRadiance+=${wood?'vec3(.51,.21,.065)':stage===0?'vec3(.18,.34,.39)':'vec3(.47,.21,.093)'}*sideA*.28;
-totalEmissiveRadiance+=${wood?'vec3(.55,.21,.065)':stage===0?'vec3(.42,.15,.29)':'vec3(.18,.41,.36)'}*sideB*.31;
+float spreadMask=${wood?'(.74+.26*grain)*(1.0-.62*cracks)':'puddle*(.57+.43*grain)*(1.0-.81*cracks)'};
+float rA=practicalReflection(deck,${wood?'167.0':urban?'24.0':'333.0'},${edge.toFixed(2)},${wood?'95.0':urban?'58.0':'45.0'});
+float rB=practicalReflection(deck,${wood?'958.0':urban?'1222.0':'1069.0'},${edge.toFixed(2)},${wood?'124.0':urban?'49.0':'65.0'});
+float rC=practicalReflection(deck,${wood?'1144.0':urban?'586.0':'163.0'},${edge.toFixed(2)},${wood?'38.0':urban?'27.0':'32.0'});
+float strength=${wood?'.105':urban?'.291':'.252'};
+vec3 A=${wood?'vec3(.82,.32,.072)':urban?'vec3(.18,.39,.83)':'vec3(.88,.35,.098)'};
+vec3 B=${wood?'vec3(.95,.44,.095)':urban?'vec3(.85,.115,.392)':'vec3(.13,.58,.61)'};
+vec3 C=${wood?'vec3(.79,.35,.11)':urban?'vec3(.47,.26,.77)':'vec3(.77,.43,.181)'};
+float wind=.95+.07*sin(deck.y*.23+deckClock*2.75);
+totalEmissiveRadiance+=(A*rA+B*rB+C*rC*.76)*spreadMask*strength*wind;
+totalEmissiveRadiance+=${wood?'vec3(.018,.005,.002)':urban?'vec3(.011,.012,.029)':'vec3(.008,.018,.024)'}*(.58+.42*age);
 `);
   };
 }
@@ -174,30 +207,14 @@ export function createStage3D(T,scene,stageIndex=0,{plate,quality,reduced=global
   function own(o){resources.add(o);return o}
   const floorMaterial=own(new T.MeshStandardMaterial({
     color:style.base,roughness:1,roughnessMap:details,metalness:1,metalnessMap:details,
-    bumpMap:details,bumpScale:wood?.59:.77,
-    toneMapped:false,
+    bumpMap:details,bumpScale:wood?.72:1.02,
+    toneMapped:true,
   }));
-  deckFinish(floorMaterial,stage,rear,stageTime);
+  deckFinish(floorMaterial,stage,rear,stageTime,quality==='low');
   const floor=new T.Mesh(own(groundGeometry(T,style.edge,wood)),floorMaterial);
   floor.receiveShadow=true;floor.name='Footing';root.add(floor);
-  const source=plate||(typeof Image!=='undefined'?new Image():null);
-  function attach(){
-    if(!source?.naturalWidth||floorMaterial.map)return;
-    const map=own(new T.Texture(source));
-    map.colorSpace=T.SRGBColorSpace;
-    map.wrapS=map.wrapT=T.MirroredRepeatWrapping;map.needsUpdate=true;
-    floorMaterial.map=map;
-    floorMaterial.color.setScalar(wood?.47:.37);
-    floorMaterial.emissiveMap=map;
-    floorMaterial.emissive.setScalar(wood?.052:.057);
-    floorMaterial.needsUpdate=true;
-  }
-  if(source){
-    source.addEventListener?.('load',attach,{once:true});
-    if(!plate)source.src=new URL('./assets/arena'+stage+'.webp',import.meta.url).href;
-    attach();
-  }
-
+  // The older floor was projected arena artwork. Now it is evaluated in
+  // world coordinates so seams, puddles, and light travel obey the 3D camera.
   // Group hardware by material and primitive, not by object. Hundreds of
   // independent bolts, stanchions, light strips and leaves cost a few draws.
   const trim=own(new T.MeshStandardMaterial({metalness:wood?.13:.46,roughness:wood?.55:.36}));
@@ -251,6 +268,17 @@ export function createStage3D(T,scene,stageIndex=0,{plate,quality,reduced=global
       bar(stage===1?0x33180f:0x191f22,x+offset,.29,z+(r()-.5)*7,width,.3,.8+1.04*r());
     }
   }
+  function rotStack(x,z,y,w,h,d,col,spin=0){
+    bar(col,x,y+h*.5,z,w,h,d,0,spin);
+    const c=Math.cos(spin), sn=Math.sin(spin);
+    for(let j=-5;j<=5;j++){
+      const xx=w*j/12;
+      bar(col,x+xx*c+d*.5*sn,y+h*.50,z-xx*sn+d*.5*c,Math.max(2,w*.025),h*.87,5,0,spin);
+    }
+    for(const y0 of [y+5,y+h-5])bar(0x495157,x+d*.5*sn,y0,z+d*.5*c,w+4,9,8,0,spin);
+    for(const k of [-1,1])
+      bar(0x252c30,x+k*w*.44*c+d*.5*sn,y+h*.50,z-k*w*.44*sn+d*.5*c,5,h*.89,7,0,spin);
+  }
   if(stage===0){
     // Slab, chamfered coping and slotted drainage, with a doubly-braced
     // safety rail physically set behind the players and in front of the city.
@@ -285,7 +313,7 @@ export function createStage3D(T,scene,stageIndex=0,{plate,quality,reduced=global
     }
     rod([CX-1570,145,pz-1],[CX+1570,144,pz-1],6,0x786b79);
     rod([CX-1570,142,pz+4],[CX+1570,142,pz+4],2.7,0xbf91a4);
-    for(const z of [-330,-294,180,355])seams(z,140,121);
+    for(const z of [-330,-294])seams(z,140,121);
     for(const side of [-1,1]){
       // Flanking plant-room equipment. Asymmetry breaks the old wallpaper
       // look while front edges and ground shadows show camera parallax.
@@ -310,8 +338,59 @@ export function createStage3D(T,scene,stageIndex=0,{plate,quality,reduced=global
       lamp(side<0?0x8ab0b4:0xbb608a,lx+side*52,166,lz+10,21,2.2,4,0,0,.19*side);
       shine(side<0?0x8ab0b4:0xbb608a,lx+side*49,166,lz+28,71,33);
     }
-    observer(159,pz-72,204,0x3b3445,0x433847,0x20232e,0x826f70,-.3);
-    observer(1137,pz-117,188,0x46404e,0x3a373f,0x282734,0x77575b,.7);
+    // An actual access landing right and lower plant terrace left. Vertical
+    // silhouette breaks and returned rails give the moving camera near/far
+    // cues instead of a repeated fence against an almost-flat sky.
+    const houseZ=pz-235, houseX=toWorld(1122,houseZ);
+    const dark=0x302f3c, stained=0x403647, steel=0x464450;
+    bar(dark,houseX+82,133,houseZ,332,266,226,0,.08);
+    bar(stained,houseX+76,272,houseZ-4,355,13,258,0,.08);
+    bar(steel,houseX+77,281,houseZ-4,358,5,254,0,.08);
+    bar(0x252733,houseX+68,126,houseZ+116,194,238,10,0,.08);
+    for(const j of [-1,1])bar(steel,houseX+68+j*95,128,houseZ+126,10,245,13,0,.08);
+    bar(0x2b2d37,houseX+68,137,houseZ+132,165,133,3,0,.08);
+    bar(0x624e57,houseX+71,144,houseZ+134,125,85,1,0,.08);
+    bar(0x332c3c,houseX+71,145,houseZ+137,120,76,4,0,.08);
+    for(let r=0;r<4;r++)bar(0x57565d,houseX+71,116+r*15,houseZ+140,105,2,3,0,.08);
+    for(const y of [93,157,222])bar(0x2c2b38,houseX-45,y,houseZ+125,14,5,12,0,.08);
+    const sourceX=houseX-48;
+    bar(0x352a33,sourceX,244,houseZ+133,91,12,12,0,.08);
+    lamp(0xc36d98,sourceX,246,houseZ+140,75,4,3,0,.08);
+    shine(0xb74c90,sourceX,247,houseZ+143,156,70);
+    // Stenciled numeral on a small equipment panel, struck under the hot
+    // neon rather than an over-sized full-screen billboard.
+    const panelX=houseX-22, paneZ=houseZ+147;
+    bar(0x71546b,panelX,167,paneZ,51,29,3,0,.08);
+    bar(0x221f28,panelX,167,paneZ+2,48,25,3,0,.08);
+    const led=0xbb7392;
+    for(const y of [158,175])lamp(led,panelX-11,y,paneZ+4,10,2,1);
+    for(const x of [-16,-6])lamp(led,panelX+x,166,paneZ+4,2,16,1);
+    lamp(led,panelX+3,171,paneZ+4,2,9,1);lamp(led,panelX+13,166,paneZ+4,2,17,1);
+    lamp(led,panelX+8,166,paneZ+4,9,2,1);
+
+    for(let i=0;i<6;i++){
+      const z=pz+66-i*38,x=toWorld(1145,z)+i*9;
+      bar(0x323239,x,8+i*8,z,174,17+i*16,40);
+      bar(0x62606a,x,16+i*16,z+21,176,1.8,2);
+      if(i%2===0)rod([x-84,12+i*16,z],[x-84,87+i*16,z],3,0x55535d);
+    }
+    rod([toWorld(1145,pz+66)-84,85,pz+64],[toWorld(1145,pz-124)-39,164,pz-124],4.2,0x5c5366);
+    const leftZ=pz-310,left=toWorld(103,leftZ);
+    bar(0x444653,left,32,leftZ,266,63,220);
+    bar(0x625967,left,63,leftZ,272,6,224);
+    for(let i=0;i<4;i++){
+      const px=left-71+i*43;
+      bar(0x383743,px,97,leftZ,9,78,60,0,0,.09);
+      lamp(i%2?0xa16793:0x7d9ebc,px,128,leftZ+31,5,2.1,1);
+    }
+    rod([left-101,95,leftZ+142],[left+131,101,leftZ+106],4,0x5d5663);
+    rod([left+131,101,leftZ+106],[left+272,110,leftZ-90],4,0x595467);
+    for(let i=0;i<4;i++){
+      const px=left+91+i*47,z=leftZ+129-i*37;
+      rod([px,2,z],[px,99,z],3,0x554d5b);
+    }
+    observer(154,pz-124,169,0x3b3445,0x433847,0x20232e,0x826f70,-.3);
+    observer(1135,pz-117,155,0x46404e,0x3a373f,0x282734,0x77575b,.7);
   }else if(wood){
     // Carved timber gallery. Its depth sits between the distant torii and
     // the deck. Round brass finials and the angled top catch sunset.
@@ -333,7 +412,7 @@ export function createStage3D(T,scene,stageIndex=0,{plate,quality,reduced=global
       bar(gold,x-73,74,pz+3,3,24,1);
       bar(0x623828,x-56,38,pz+8,43,2.1,2);
     }
-    for(let z=rear+70;z<688;z+=83)seams(z,158,87);
+    for(let z=rear+70;z<rear+420;z+=83)seams(z,158,87);
     for(const sx of [177,1123]){
       const x=toWorld(sx,pz);
       bar(0x4b291b,x,43,pz+9,213,47,8);
@@ -373,6 +452,37 @@ export function createStage3D(T,scene,stageIndex=0,{plate,quality,reduced=global
       const len=13+r()*15;
       bar(i%3===0?0x8b4b33:0xb48b65,px,102-len*.5,z,6+r()*3,len,1.2,.15+r()*.22,0,.18-r()*.36);
     }
+    // Stone-bottom shrine pavilion. Perched left and separate from the
+    // prayer deck, with a low swept eave, carved braces and warm cage lamp.
+    const eZ=pz-277,eX=toWorld(146,eZ);
+    bar(0x443737,eX,14,eZ,266,28,242,0,.07);
+    bar(0x72605a,eX,27,eZ,269,6,247,0,.07);
+    for(const i of [-1,1])for(const j of [-1,1]){
+      const px=eX+i*98,z=eZ+j*83;
+      bar(0x524138,px,34,z,35,13,37,0,.07);
+      bar(0x58332c,px,121,z,18,172,19,0,.07);
+      bar(0x432823,px,185,z,23,9,23,0,.07);
+      rod([px,165,z],[px-i*44,196,z],6,0x583c31);
+    }
+    for(const z of [eZ-82,eZ+82]){
+      rod([eX-112,191,z],[eX+118,192,z],6.3,0x46322e);
+      rod([eX-115,202,z],[eX+118,203,z],4.4,0x835342);
+    }
+    // Two long roof slopes are broken into compact overlapping tile strips;
+    // thinner overhanging caps are angled to catch the setting sun.
+    for(const i of [-1,1])for(let j=0;j<7;j++){
+      const q=j/6,z=eZ+i*(12+q*121),y=258-44*q+.7*q*q;
+      bar(j%2?0x43383d:0x4f4241,eX,y,z,291+18*q,8,24,(-.38+q*.19)*i,.07);
+      for(const k of [-1,1])bar(0x754940,eX+k*(145+9*q),y+2,z,6,11,28,(-.38+q*.19)*i,.07);
+    }
+    bar(0x48332f,eX,260,eZ,294,10,17,0,.07);
+    lamp(0xd79d50,eX+24,143,eZ+101,19,32,16);
+    bar(0x492c24,eX+24,160,eZ+103,24,3,20);bar(0x492c24,eX+24,127,eZ+101,23,3,20);
+    shine(0xd16c33,eX+24,145,eZ+115,82,90);
+    for(let j=0;j<5;j++){
+      const z=eZ+155+j*21;
+      bar(j%2?0x625149:0x554b48,eX+(j-2)*13,19-j*2,z,173-j*5,9,25,0,-.2);
+    }
     for(const edge of [-1,1]){
       const z=-275,x=toWorld(CX+edge*587,z);
       bases.push([x,z,203,254]);
@@ -401,7 +511,7 @@ export function createStage3D(T,scene,stageIndex=0,{plate,quality,reduced=global
     bar(metal,CX,10,rear,2700,20,55);
     bar(rim,CX,19,rear,2700,4,56);
     bar(0x445658,CX,21,rear+11,2700,2,47);
-    for(const z of [rear+120,-220,-31,250,467])seams(z,151,103);
+    for(const z of [rear+120,-220])seams(z,151,103);
     for(let i=-22;i<=22;i++){
       const x=CX+55*i;
       if(i%6)stripe(x,10,rear+28);
@@ -468,6 +578,46 @@ export function createStage3D(T,scene,stageIndex=0,{plate,quality,reduced=global
         rod([x+offset,105,pz-164],[x+offset,107,pz+172],3.6,0x667175);
       }
     }
+    // Freight berth: a readable gantry, stacked corrugated cargo and
+    // lowered quay lamps keep this arena visibly industrial from any pan.
+    const sz=rear-360,sx=toWorld(18,sz), containerY=8;
+    rotStack(sx+130,sz,containerY,343,127,158,0x55463d,-.16);
+    rotStack(sx+154,sz-24,containerY+130,286,112,136,0x3e555b,-.12);
+    rotStack(sx+378,sz-350,2,320,103,157,0x64493e,.19);
+    // Pile-supported freight decks stop the gantry and the container
+    // stack from appearing to stand directly on the painted harbor water.
+    function pier(x,z,w,d){
+      bar(0x414a4a,x,-7,z,w,14,d);
+      bar(0x515958,x,-2,z+d*.5,w+3,5,10);
+      bar(0x283537,x,-19,z+d*.5,w,18,12);
+      for(let j=-2;j<=2;j++){
+        const p=x+j*w*.19, front=z+d*.41;
+        bar(0x343d3b,p,-37,front,15,61,22);
+        bar(0x4d524a,p,-14,front+12,28,7,9);
+        if(j%2===0)rod([p,-51,front],[p+38,-20,front-53],4.1,0x3e4540);
+      }
+    }
+    pier(sx+114,sz,467,192);pier(sx+365,sz-350,371,181);
+    const gx=toWorld(994,rear-478), gz=rear-478;
+    pier(gx,gz,467,118);
+    for(const j of [-1,1]){
+      const px=gx+j*196;
+      bar(0x34454b,px,106,gz,37,218,53);
+      bar(0x4e5b5b,px,213,gz,66,15,72);
+      rod([px,46,gz+4],[gx+j*131,196,gz+5],6.5,0x52636a);
+      rod([px+14,119,gz+30],[px+14,212,gz+30],2.8,0x716e60);
+    }
+    bar(0x435157,gx,226,gz,438,31,63);
+    bar(0x746c5c,gx,242,gz,444,4,65);
+    bar(0x4b5a5b,gx,226,gz+36,445,2,4);
+    for(let j=-4;j<=4;j++){
+      bar(0x7a643f,gx+j*46,227,gz+32,16,23,3,0,0,-.35);
+    }
+    const hanger=gx-55;
+    for(const j of [-1,1])rod([hanger+j*31,212,gz+4],[hanger+j*31,147,gz+17],1.7,0x555b5c);
+    bar(0x4c4236,hanger,144,gz+17,74,12,27);
+    lamp(0xb96c3d,hanger,144,gz+32,16,3,2);
+    shine(0xb96c3d,hanger,146,gz+33,60,43);
     // Stacked mooring coils and adjustable dock bumpers instead of people
     // on the isolated apron. Soft edge texture and wear come from the same
     // material as the bollards, so the additions sit in one scene.
@@ -623,7 +773,6 @@ export function createStage3D(T,scene,stageIndex=0,{plate,quality,reduced=global
   }
   update(0,0);
   function dispose(){
-    source?.removeEventListener?.('load',attach);
     root.removeFromParent();
     for(const item of resources)item.dispose();
     resources.clear();root.clear();

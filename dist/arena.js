@@ -136,24 +136,37 @@ export class Arena {
     this.reduce=typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)'):null;
     this.weather=Array.from({length:152},()=>[Math.random()*1360,Math.random()*760,Math.random(),Math.random()]);
     this.three=null;
-    if(typeof location!=='undefined'&&new URLSearchParams(location.search).get('render')!=='2d'){
-      this.canvas.dataset.renderer='loading-3d';
-      this.threeReady=import('./fight-3d.js').then(({Fight3D})=>{
-        this.three=new Fight3D(this.bg);
-        this.canvas.dataset.renderer='ready-3d';
-        this.canvas.dataset.rendererReason='';
-        return true;
-      }).catch(error=>{
-        this.canvas.dataset.renderer='canvas-fallback';
-        this.canvas.dataset.rendererReason=error?.code||'renderer-load-error';
-        return false;
-      });
-    }else{
+    this.graphicsTicket=0;
+    const query=new URLSearchParams(typeof location==='undefined'?'':location.search);
+    const profile=query.get('render')==='2d'?'canvas':query.get('quality')||'auto';
+    this.setGraphics(profile);
+    this.reset(0);
+  }
+  setGraphics(mode='auto'){
+    const profile=['auto','low','medium','high','canvas'].includes(mode)?mode:'auto';
+    if(this.graphicsProfile===profile&&(this.three||this.canvas.dataset.renderer==='loading-3d'||profile==='canvas'))return this.threeReady;
+    const seq=++this.graphicsTicket;
+    this.graphicsProfile=profile;
+    this.three?.dispose();this.three=null;
+    this.canvas.dataset.rendererProfile=profile;
+    if(profile==='canvas'){
       this.canvas.dataset.renderer='canvas-2d';
       this.canvas.dataset.rendererReason='selected';
-      this.threeReady=Promise.resolve(false);
+      return this.threeReady=Promise.resolve(false);
     }
-    this.reset(0);
+    this.canvas.dataset.renderer='loading-3d';
+    this.canvas.dataset.rendererReason='';
+    return this.threeReady=import('./fight-3d.js').then(({Fight3D})=>{
+      if(seq!==this.graphicsTicket)return false;
+      this.three=new Fight3D(this.bg,{quality:profile});
+      this.canvas.dataset.renderer='ready-3d';
+      return true;
+    }).catch(error=>{
+      if(seq!==this.graphicsTicket)return false;
+      this.canvas.dataset.renderer='canvas-fallback';
+      this.canvas.dataset.rendererReason=error?.code||'renderer-load-error';
+      return false;
+    });
   }
   prewarm(p1,p2,stage){
     if(![p1,p2,stage].every(Number.isInteger))return;
@@ -161,7 +174,7 @@ export class Arena {
   }
   reset(stage){
     if(this.stage!==stage){this.plates=null;this.worldBackdrop=null;}
-    this.cameraFrame=null;this.reactions=[null,null];this.landings=[-999,-999];
+    this.cameraFrame=null;this.reactions=[null,null];this.landings=[-999,-999];this.warnings=[null,null];
     this.stage=stage;this.fighters=null;this.shots=[];this.combos=[null,null];this.sparks=[];
     this.jolt={tick:0,strength:0,direction:1};this.clock=0;this.superFx=null;this.trails=[[],[]];this.gauges=[newGauge(),newGauge()];this.flinch=[0,0];this.trainingDamage=0;this.chain=0;this.chainTimer=0;
   }
@@ -191,6 +204,9 @@ export class Arena {
       this.chainTimer=100;
     }
     const direction=Math.sign(e.facing||this.fighters?.[owner]?.facing||1);
+    if(e.type==='telegraph'&&owner!=null&&Number.isFinite(e.duration)){
+      this.warnings[owner]={start:this.clock,span:Math.max(1,e.duration),move:e.move};
+    }
     if(e.type==='super')this.superFx={...e,y:ground-y,age:0,col};
     const impulse=contactImpulse(e);
     if(impulse>0&&(this.jolt.tick!==this.clock||this.jolt.strength<=impulse))
@@ -352,6 +368,22 @@ export class Arena {
       c.rotate(t*.3);c.strokeStyle='#fff7ad';c.lineWidth=5;c.beginPath();c.ellipse(0,0,r*1.3,r*.8,0,.6,4.4);c.stroke();c.restore();
     }
     this.drawEffects(c);
+    // Beginner opponents advertise their decision before the actual active
+    // frames. Keep the cue close to the body so it can't be confused with HUD.
+    for(let i=0;i<fighters.length;i++){
+      const warning=this.warnings[i],f=fighters[i];
+      if(!warning)continue;
+      const elapsed=t-warning.start;
+      if(elapsed<0||elapsed>=warning.span||f.reaction)continue;
+      const x=f.x,y=ground-(f.y||0)-357;
+      const a=elapsed/warning.span;
+      c.save();
+      c.globalAlpha=.96;
+      poly(c,[x-24,y-17,x+24,y-17,x+20,y+15,x-20,y+15],'#171521');
+      text(c,'!',x,y-2,25,'#ffd371','center',0,true);
+      c.fillStyle='#f9bd5d';c.fillRect(x-18,y+13,36*(1-a),2.5);
+      c.restore();
+    }
     c.restore();
     this.hud(c,battle,state);
     if(this.superFx&&this.superFx.age<23){
