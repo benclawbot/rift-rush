@@ -1,0 +1,7 @@
+{
+  "name":"rift-rush",
+  "version":"1.0.0",
+  "type":"module",
+  "private":true,
+  "scripts":{"test":"node --test test/*.mjs","start":"python3 -m http.server 3000 --directory dist"}
+}

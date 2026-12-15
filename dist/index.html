@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#09080c">
+  <meta name="description" content="Four fighters. Three stages. Take on the arcade ladder, practice a juggle or challenge a friend in local versus. Play with a keyboard, gamepad or arcade stick.">
+  <meta property="og:title" content="Rift Rush">
+  <meta property="og:image" content="https://rift-rush.benclawbot.chatgpt.site/assets/keyart.webp">
+  <title>Rift Rush · Arcade Fighter</title>
+  <link rel="icon" href="assets/icon.svg">
+  <link rel="preload" as="image" href="assets/keyart.webp" fetchpriority="high">
+  <link rel="preload" as="image" href="assets/logo.webp">
+  <link rel="preload" as="font" type="font/woff2" crossorigin href="assets/barlow-condensed-latin-800-italic.woff2">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="game" data-screen="home">
+    <div id="art"></div>
+    <div id="dusk"></div>
+    <div id="embers" aria-hidden="true"></div>
+    <canvas id="battle" width="1280" height="720" aria-label="Fighting arena" hidden></canvas>
+    <div id="touch" hidden></div>
+    <div id="screen"></div>
+    <div id="utility"></div>
+    <footer id="footer"></footer>
+    <div role="status" id="notice"></div>
+    <div id="wipe"></div>
+    <noscript>Enable JavaScript to play Rift Rush.</noscript>
+  </main>
+  <script type="module" src="game.js"></script>
+</body>
+</html>

@@ -1,0 +1,63 @@
+# Rift Rush
+
+**[Play Rift Rush](https://rift-rush.benclawbot.chatgpt.site/)**
+
+[![Kai and Vesper face off on the Neon Heights rooftop](docs/neon-heights.webp)](https://rift-rush.benclawbot.chatgpt.site/)
+
+An original 2D arcade fighter for one or two players on the same computer. Pick Kai, Vesper, Onyx, or Rei and win two rounds to take the match.
+
+- **Arcade** pits you against the three other fighters across Neon Heights, Ember Shrine, and Storm Harbor. Set the CPU difficulty in Options.
+- **Versus** supports two gamepads, a keyboard and a joystick, or a shared keyboard with a number pad.
+- **Training** gives you unlimited super meter, recovering health, and a dummy that can stand still, guard, or fight back. Pause to change its behavior. Press R to reset the fighters.
+
+## Jump in
+
+Use the arrow keys or stick to move around the menus. Press Enter or the bottom face button to choose, and Esc or the right face button to go back. A click or keypress may be needed to enable browser audio.
+
+| Action | Player 1 | Player 2 | Standard controller |
+| --- | --- | --- | --- |
+| Move | A / D | ← / → | Stick or D-pad |
+| Jump / crouch | W / S | ↑ / ↓ | Up / down |
+| Punch | J | Num 1 | X |
+| Kick | K | Num 2 | A |
+| Heavy | L | Num 3 | Y |
+| Special | U | Num 4 | B |
+| Guard | I | Num 5 | LB |
+| Throw | O | Num 6 | RB |
+| Super | Space | Num 0 | RT |
+| Pause | Esc or P | Esc or P | Start |
+
+Press **C** for the move list, **M** for sound and **F** for fullscreen. In solo modes the arrow keys also control movement.
+
+### Joystick setup
+
+Connect a USB arcade stick or gamepad and press a button while the game is focused. Use **Controls → Controller → Map controller** to assign buttons. After custom mapping, Punch selects and Kick goes back. If you skip Throw or Super on a small stick, hold Guard and press Punch or Special respectively. If you skip Pause, use Esc. Mappings are saved in this browser by controller model.
+
+In **Options → First stick in versus**, choose Player 2 to challenge a keyboard player with your stick. Browser Gamepad API support varies by device. Use the hosted HTTPS page or localhost.
+
+## Practice a combo
+
+Walk into punching range and tap **J → K → L → U → Space** in Training. Press each button as the previous strike connects. With Vesper, wait for the last kick before the super. The on-screen sequence lights up as you land each step.
+
+| Fighter | Special | Super |
+| --- | --- | --- |
+| Kai | Rift Burst, a ground or air projectile | Rift Storm |
+| Vesper | Afterimage, a rising three-kick string | Neon Cyclone |
+| Onyx | Fault Line, an armored shoulder charge | Fault Breaker |
+| Rei | Mirage Step, a phasing dash | Phantom Rush |
+
+Double-tap a direction to dash. Crouch and kick to sweep. Crouch and press Heavy to launch, then jump and kick for an air juggle. Throws beat guard at close range. Two simultaneous throws break the grab.
+
+## Run locally
+
+The game uses native ES modules, Canvas 2D, and Web Audio. All art, fonts, and sounds ship with the game. No build step or install is required.
+
+```sh
+python3 -m http.server 3000 --directory dist
+```
+
+Open [localhost on port 3000](http://localhost:3000/). Run `npm test` with a current Node.js version for the combat and controller tests.
+
+## Credits
+
+[Audio sources, artists, and licenses](CREDITS.md) cover Aimee Smith’s announcer recordings and Independent.nu’s hit sounds. Barlow and Barlow Condensed by Jeremy Tribby are included under the [SIL Open Font License](dist/assets/barlow-LICENSE.txt). The game uses original illustrations generated for Rift Rush, with code-drawn animated fighters and effects.
