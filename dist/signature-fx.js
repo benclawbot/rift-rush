@@ -1,5 +1,3 @@
-import {renderHeight} from './fighter-proportions.js';
-
 const PALETTES=[
   ['#ff773e','#ffbf66','#fff5c1'],
   ['#f152aa','#f59ed4','#fff1f9'],
@@ -52,10 +50,9 @@ export function drawSignatureFx(g,f,motion,time){
   if(!action||!PALETTES[id])return;
   const {charge,pulse}=signatureEnvelope(action);
   if(charge<.01&&pulse<.01)return;
-  const j=motion.j;
-  if(motion.baked&&!motion.rect?.tip)return;
-  const grip=motion.baked?motion.rect.tip:(id===1?j[10]:id===2?j[1]:j[6]);
-  const x=grip[0],y=motion.baked?-grip[1]:-renderHeight(-grip[1]);
+  const grip=motion.rect?.contact??motion.rect?.tip;
+  if(!grip)return;
+  const x=grip[0],y=-grip[1];
   const [dark,lit,core]=PALETTES[id], reach=action.move.pose==='super'?1.22:1;
   g.save();
   if(charge>.025&&id!==2){

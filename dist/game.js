@@ -3,6 +3,7 @@ import {Input} from './input.js';
 import {AudioEngine,combatCue} from './audio.js';
 import {Combat} from './combat.js';
 import {Arena} from './arena.js';
+import {matchFrameStatus} from './roster-frames.js';
 import {TrainingLab,TrainingCombat} from './training.js';
 import {MatchUI,MenuPreview,rendererLabel,spotlight} from './game-ui.js';
 
@@ -132,7 +133,7 @@ const training=new TrainingLab();
 let pausePanel='main';
 let view='home',mode='arcade',cursor=0,choices=[],picked=[0,1],picking=0,stage=0,ladder=[],bout=0,
     combat=null,wins=[0,0],round=1,frame=0,finish=0,best=0,dummy=0,tab=0,returnTo='home',returnIndex=0,homeIndex=0;
-let lastTime=0,elapsed=0,noticeTimer;
+let lastTime=0,elapsed=0,noticeTimer,matchLoad=0;
 const padMode=()=>input.device==='pad' && !!input.pads.length;
 const swap=()=>mode==='versus' && prefs.swap;
 const actionLabel=i=>input.device==='touch'?actionNames[i]:padMode()?input.padLabel(i,input.forPlayer(0,swap())||input.pads[0]):keyNames[0][i];
@@ -292,6 +293,7 @@ function mapContent(){
   screen.innerHTML='<section class="panel shade">'+head('Button '+(i+1)+' of 8','Controller setup')+'<div class="map-prompt"><p class="note">Press a different button for each action</p><h2>'+actionNames[i+4]+'</h2><p class="note">After setup, Punch selects and Kick goes back.</p>'+(i>=5?'<button class="cta" data-do="skip">Skip button</button>':'')+'</div></section>';
 }
 function back(){
+  if(view==='loading'){matchLoad++;home();return;}
   audio.sfx('back');
   switch(view){
     case 'home': break;
@@ -376,8 +378,38 @@ game.addEventListener('click',e=>{
   else if(button.dataset.do)nav(button.dataset.do);
 });
 
-function beginMatch(){
-  wins=[0,0];round=1;best=0;startRound();
+async function beginMatch(){
+  const id=++matchLoad, fighters=picked.slice(), stageId=stage;
+  wins=[0,0];round=1;best=0;
+  const loading=arena.prewarm(fighters[0],fighters[1],stageId);
+  const update=()=>{
+    const meter=$('#fighter-load-meter'),label=$('#fighter-load-detail');
+    if(!meter||!label)return;
+    const p=matchFrameStatus(fighters);
+    meter.max=Math.max(1,p.total);
+    meter.value=Math.min(p.loaded,meter.max);
+    const text='Animation sheets: '+p.loaded+' / '+p.total;
+    if(label.textContent!==text)label.textContent=text;
+  };
+  const pending=!matchFrameStatus(fighters).done;
+  let interval=0;
+  if(pending){
+    setView('loading');
+    screen.innerHTML='<section class="panel"><header><div class="kicker">'+
+      esc(roster[fighters[0]].name)+' vs '+esc(roster[fighters[1]].name)+
+      '</div><h1>Loading fighters</h1></header><div class="fighter-load-box">'+
+      '<progress id="fighter-load-meter" value="0" max="1" aria-label="Fighter animation sheets"></progress>'+
+      '<p id="fighter-load-detail" role="status">Preparing frame packs…</p>'+
+      '<button class="cta" data-do="back">Cancel</button></div></section>';
+    update();interval=setInterval(update,130);
+  }
+  const results=await loading;
+  if(interval)clearInterval(interval);
+  if(id!==matchLoad||(pending&&view!=='loading'))return;
+  if(!arena.portraits.complete)await Promise.race([arena.portraits.decode(),new Promise(resolve=>setTimeout(resolve,1100))]).catch(()=>{});
+  if(id!==matchLoad||(pending&&view!=='loading'))return;
+  startRound();
+  if(results.some(ok=>!ok))notice('Animation pack unavailable · still art in use');
 }
 function startRound(){
   frame=mode==='training'?38:-84;finish=0;
@@ -504,4 +536,9 @@ function render(time){
 window.addEventListener('blur',()=>{if(view==='fight')pause()});
 document.addEventListener('visibilitychange',()=>{if(document.hidden && view==='fight')pause()});
 $('#embers').innerHTML=Array.from({length:39},()=>'<b style="left:'+Math.random()*99+'%;top:'+(15+Math.random()*104)+'%;--len:'+(2+Math.random()**3*16)+'px;--d:'+(3+Math.random()*6)+'s;--delay:-'+Math.random()*10+'s"></b>').join('');
+const legacyArt=new URL(location.href);
+if(legacyArt.searchParams.has('art')){
+  legacyArt.searchParams.delete('art');
+  history.replaceState(history.state,'',legacyArt.href);
+}
 sound();home();requestAnimationFrame(render);

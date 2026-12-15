@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.js';
 import {createStage3D,stageWeatherFlash,STAGE_LIGHT_RIGS} from '../dist/fight-stage3d.js';
 import {cameraSpec} from '../dist/fight-3d.js';
-import {pose3D} from '../dist/fight-pose3d.js';
 import {Combat} from '../dist/combat.js';
 
 test('all rooms cover the padded fight floor and retain original projection',()=>{
@@ -40,12 +39,13 @@ test('background motion respects accessibility, contact follows the pose, resour
     assert.equal(!!stage.root.getObjectByName('Rain impacts'),!reduced&&id!==1);
     assert.ok(items.length<=12);
     const shadow=stage.root.getObjectByName('Contact shadows'), bases=shadow.count;
-    fighters.forEach((f,slot)=>stage.contact(slot,f,pose3D(f,null,.5)));
+    const contact={j:{8:[-40,17,-27],10:[42,17,31]}};
+    fighters.forEach((f,slot)=>stage.contact(slot,f,contact));
     assert.equal(shadow.count,bases+6);
     const nearIdx=bases+1;
     const landed=shadow.instanceMatrix.array[nearIdx*16];
     const jumping={...fighters[0],y:160};
-    stage.contact(0,jumping,pose3D(jumping,null,.5));
+    stage.contact(0,jumping,contact);
     assert.ok(Math.abs(shadow.instanceMatrix.array[nearIdx*16])<Math.abs(landed));
     let tri=0,valid=true;
     for(const m of items){

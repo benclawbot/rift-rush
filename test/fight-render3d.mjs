@@ -2,10 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.js';
 import {cameraSpec,useThreePreview,chooseFightQuality,qualityTiers,FightRenderBudget} from '../dist/fight-3d.js';
-import {createFighterModel} from '../dist/fight-models3d.js';
-import {pose3D} from '../dist/fight-pose3d.js';
-import {Combat} from '../dist/combat.js';
-import {sampleMotion} from '../dist/motion.js';
 
 test('WebGL projection aligns with existing gameplay plane and has an explicit Canvas fallback',()=>{
   assert.equal(useThreePreview(''),true);
@@ -25,27 +21,6 @@ test('WebGL projection aligns with existing gameplay plane and has an explicit C
     assert.ok(Math.abs(u-x)<1e-8 && Math.abs(v-(607-y))<1e-8);
   }
   assert.ok(Math.abs(screen(350,220,60)[0]-350)>7);
-});
-
-test('each sheet-derived fighter is a functional model with real mesh depth',()=>{
-  for(let id=0;id<4;id++){
-    const model=createFighterModel(T,id);
-    const game=new Combat({p1:id,mode:'training'});
-    const f=game.fighters[0];
-    f.pose='idle';
-    model.update(pose3D(f,sampleMotion(f,.3),.3),.3,f);
-    model.root.updateMatrixWorld(true);
-    let meshCount=0,triangleCount=0;
-    model.root.traverse(m=>{
-      if(!m.isMesh)return;
-      meshCount++;
-      triangleCount+=(m.geometry.index?.count??m.geometry.getAttribute('position')?.count??0)/3;
-    });
-    const v=new T.Box3().setFromObject(model.root).getSize(new T.Vector3());
-    assert.ok(meshCount>=9 && triangleCount>1000,`rig ${id} has ${meshCount} meshes, ${triangleCount} triangles`);
-    assert.ok([v.x,v.y,v.z].every(Number.isFinite) && v.y>230 && v.z>40,`rig ${id} has bounds ${v.toArray()}`);
-    model.dispose?.();
-  }
 });
 
 test('real camera movement exactly preserves flat combat and effect projection',()=>{

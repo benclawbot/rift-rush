@@ -8,7 +8,7 @@ const require=createRequire(import.meta.url);
 const root=new URL('../dist/',import.meta.url);
 const url='http://rift-motion-test.local';
 
-test('motion lab renders the baked Vesper on touch WebGL with no GLB request', {
+test('motion lab renders the sprite roster on touch WebGL with no GLB request', {
   skip:!executablePath,timeout:45000,
 },async()=>{
   const {chromium}=require('playwright');
@@ -19,12 +19,12 @@ test('motion lab renders the baked Vesper on touch WebGL with no GLB request', {
   page.on('request',r=>requests.push(r.url()));
   await page.route(url+'/**',route=>route.fulfill({path:fileURLToPath(new URL(new URL(route.request().url()).pathname.slice(1),root))}));
   try{
-    await page.goto(url+'/vesper-lab.html?art=vesper-baked&quality=low');
-    const canvas=page.locator('canvas[data-renderer=webgl3d][data-vesper-model=baked]');
+    await page.goto(url+'/vesper-lab.html?quality=low');
+    const canvas=page.locator('canvas[data-renderer=webgl3d][data-fighter-art=baked]');
     await canvas.waitFor({timeout:20000});
-    await page.getByText('Baked sprite frames active',{exact:true}).waitFor();
+    await page.getByText('Pre-rendered fighter frames',{exact:true}).waitFor();
     assert.ok(!requests.some(path=>new URL(path).pathname.endsWith('.glb')));
-    assert.ok(requests.some(path=>new URL(path).pathname.endsWith('/vesper.json')));
+    assert.ok(requests.some(path=>new URL(path).pathname.endsWith('/fighter.json')));
     const play=page.getByRole('button',{name:'Play sequence',exact:true});
     await play.tap();
     const pause=page.getByRole('button',{name:'Pause',exact:true});

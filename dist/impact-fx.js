@@ -144,18 +144,22 @@ export function drawImpactParticle(c,p){
 // an unrelated clip, or a late, already-separated blow.
 export function bakedImpactAnchor(shot,fighters,motions,ground){
   if(!shot||shot.projectile!=null&&shot.projectile!==false||
-    !['hit','block'].includes(shot.contact||shot.kind)||!['kick','punch','heavy'].includes(shot.move)||shot.age>5)return null;
+    !['hit','block','throw'].includes(shot.contact||shot.kind)||shot.age>5)return null;
   const a=fighters[shot.owner],b=fighters[shot.target],cell=motions[shot.owner];
   if(!a||!b||!cell?.baked||a.action?.name!==shot.move)return null;
-  const kick=shot.move==='kick';
-  if(!kick&&cell.clip!=='punch')return null;
-  const [x0,y0]=cell.rect?.tip??[];
+  const legacyKick=['closeKick','kick'].includes(cell.clip)&&['kick','sweep','afterimage','neonCyclone'].includes(shot.move);
+  const legacyPunch=cell.clip==='punch'&&['punch','heavy','airPunch','airHeavy'].includes(shot.move);
+  const [x0,y0]=cell.rect?.contact??((legacyKick||legacyPunch)?cell.rect?.tip:null)??[];
   if(!Number.isFinite(x0)||!Number.isFinite(y0))return null;
-  const dir=a.facing<0?-1:1,raw=a.x+dir*x0,height=(a.y||0)+y0,y=ground-height;
-  if(Math.abs(raw-shot.x)>(kick?82:144)||Math.abs(y-shot.y)>(kick?112:182))return null;
-  if(kick&&(raw-b.x)*dir>44)return null;
-  // A hand may extend past a pressed-up opponent. Keep sparks on the
-  // near edge rather than appearing on the far side of their torso.
-  const x=!kick&&(raw-b.x)*dir>18?b.x-dir*15:raw;
-  return {x,y,height,z:shot.owner===0?-2:2,strike:kick?'kick':'punch',source:'baked'};
+  const dir=a.facing<0?-1:1, raw=a.x+dir*x0;
+  const height=(a.y||0)+y0,y=ground-height;
+  if(Math.abs(raw-shot.x)>145||Math.abs(y-shot.y)>184||
+    (raw-b.x)*dir>100)return null;
+  // When a keyed strike reaches past the defender, keep the event inside
+  // the outline's camera-side shoulder/hip instead of behind the defender.
+  const x=(raw-b.x)*dir>18?b.x-dir*15:raw;
+  const strike=shot.move==='sweep'?'sweep':shot.move==='uppercut'?'rise':
+    (shot.contact||shot.kind)==='throw'?'throw':
+      legacyKick||['kick','airKick','afterimage','neonCyclone'].includes(shot.move)?'kick':'punch';
+  return {x,y,height,z:shot.owner===0?-2:2,strike,source:'baked'};
 }

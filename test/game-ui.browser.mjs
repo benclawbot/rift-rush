@@ -184,36 +184,3 @@ test('Graphics Options intentionally switch Canvas and persist explicit renderer
     assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('rift-options')).graphics),'auto');
   }finally{await browser.close()}
 });
-
-test('Vesper art preview works through mobile Training and keeps old art if the model fails', {
-  skip:executablePath?false:'Set RIFT_BROWSER_EXECUTABLE to run browser QA.',
-  timeout:55000,
-},async()=>{
-  const {chromium}=require('playwright');
-  const browser=await chromium.launch({executablePath,args:['--no-sandbox','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
-  const device={viewport:{width:844,height:390},hasTouch:true,isMobile:true,reducedMotion:'reduce'};
-  try{
-    for(const failed of [false,true]){
-      const page=await gamePage(browser,device,'?quality=low&art=vesper-v7');
-      const errors=[];page.on('pageerror',e=>errors.push(e.message));
-      if(failed)await page.route(/vesper-body\.glb(?:\?.*)?$/,route=>route.fulfill({status:503,body:''}));
-      const load=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/vesper-body.glb'));
-      await page.locator('.home-item').nth(2).tap();
-      await page.getByRole('heading',{name:'Choose fighter'}).waitFor();
-      await page.locator('.pick').nth(1).tap();
-      assert.equal(await page.locator('[data-preview-title]').textContent(),'Vesper');
-      const response=await load;assert.equal(response.ok(),!failed);
-      // Allow the actual menu preview to resolve GLB parsing or fallback.
-      await page.getByText('Animated 3D',{exact:true}).waitFor({timeout:12000});
-      await page.locator('.cta').tap();
-      await page.locator('.cta').tap();
-      await page.getByRole('heading',{name:'Choose stage'}).waitFor();
-      await page.locator('.cta').tap();
-      const expected=failed?'procedural':'skinned';
-      await page.locator('#battle[data-renderer=webgl3d][data-vesper-model='+expected+']').waitFor({timeout:12000});
-      assert.deepEqual(errors,[]);
-      if(!failed)await photo(page,'vesper-v7-touch-fight');
-      await page.close();
-    }
-  }finally{await browser.close()}
-});

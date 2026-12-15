@@ -1,12 +1,7 @@
 import * as THREE from './vendor/three.module.js';
-import {useBakedVesper,preloadBakedVesper,bakedStatus,bakedFrame,bakedGuardMark,makeBakedVesper,contactFeet} from './vesper-baked.js';
+import {makeRosterSprite,contactFeet} from './roster-frames.js';
 import {bakedImpactAnchor} from './impact-fx.js';
-import {pose3D} from './fight-pose3d.js';
-import {hasVesperV7,makeVesperV7,preloadVesperV7,useVesperV7} from './vesper-rig3d.js';
-import {sampleVesper} from './vesper-motion.js';
-import {createFighterModel} from './fight-models3d.js';
 import {createStage3D,STAGE_LIGHT_RIGS,stageWeatherFlash} from './fight-stage3d.js';
-import {steppedPivot,plantDuringPivot,reconcileContact,sidestepDepth} from './contact-kinematics.js';
 
 const W=1280,H=720,Z=2000,RENDER_WIDTH=1376,RENDER_HEIGHT=792;
 export function useThreePreview(search=typeof location==='undefined'?'':location.search){
@@ -92,9 +87,6 @@ export class Fight3D {
     this.contactProject=new THREE.Vector3();
     this.scene.add(this.hemisphere,this.key,this.key.target,this.rim,this.fill,this.contactLight);
     this.models=[];
-    this.vesperV7=useVesperV7();
-    this.bakedVesper=useBakedVesper();
-    if(this.bakedVesper)void preloadBakedVesper();
     this.practicals=Array.from({length:this.quality==='high'?2:this.quality==='medium'?1:0},()=>new THREE.PointLight(0xffffff,0,820,2));
     if(this.practicals.length)this.scene.add(...this.practicals);
   }
@@ -122,35 +114,25 @@ export class Fight3D {
     this.fill.color.setHex(l.fill);
     this.stage=index;
   }
-  fighter(slot,id,alt=false,fighterRef=null){
+  fighter(slot,id,alt=false){
     const old=this.models[slot];
-    const ready=this.vesperV7&&id===1&&hasVesperV7();
-    // Never swap a model partway through an exchange if a load finishes late.
-    const upgrade=ready&&!old?.isVesperV7&&fighterRef&&old?.fighterRef!==fighterRef;
-    if(old?.id===id&&old.alt===alt&&!upgrade){
-      if(fighterRef)old.fighterRef=fighterRef;
-      return old;
-    }
-    if(old){this.scene.remove(old.root);old.dispose?.();}
-    const model=this.bakedVesper&&id===1?makeBakedVesper(THREE,alt):(ready?makeVesperV7(alt):null)||createFighterModel(THREE,id,alt);
-    model.fighterRef=fighterRef;
-    model.id=id;model.alt=alt;
-    model.turn={};
-    model.root.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
+    if(old?.id===id&&old.alt===alt)return old;
+    if(old){this.scene.remove(old.root);old.dispose();}
+    const model=makeRosterSprite(THREE,id,alt);
     this.scene.add(model.root);
     this.models[slot]=model;
     return model;
   }
-  async prewarm(p1,p2,index){
+  prewarm(index){
     if(this.failed||this.renderer.getContext().isContextLost())return;
     this.setStage(STAGE_LIGHT_RIGS[index]?index:0);
-    if(this.bakedVesper&&(p1===1||p2===1))await preloadBakedVesper();
-    if(this.vesperV7&&(p1===1||p2===1))await preloadVesperV7();
-    if(this.failed||this.renderer.getContext().isContextLost())return;
-    this.fighter(0,p1,false);this.fighter(1,p2,p1===p2);
-    await this.renderer.compileAsync(this.scene,this.camera);
+    if(this.warmed===this.environment)return;
+    // The stage can be swapped while selecting. A deferred WebGL compiler
+    // callback would otherwise poll materials already disposed by that swap.
+    this.renderer.compile(this.scene,this.camera);
+    this.warmed=this.environment;
   }
-  render(fighters,motions,index,time,ground=607,frame={x:0,y:0,scale:1},hit=null,presentation=[]){
+  render(fighters,motions,index,time,ground=607,frame={x:0,y:0,scale:1},hit=null){
     this.lastContact=null;
     if(this.failed)return null;
     if(this.renderer.getContext().isContextLost()){this.reason='context-lost';return null;}
@@ -170,15 +152,8 @@ export class Fight3D {
       this.key.intensity=l.keyPower+weather*.52;
       this.rim.intensity=l.rimPower+weather*.94;
       this.environment?.update?.(t,Math.round(t*60));
-      const models=fighters.map((f,i)=>this.fighter(i,f.id,Boolean(f.alt),f));
-      this.canvas.dataset.vesperModel=models.some(m=>m.isBaked)?bakedStatus():models.some(m=>m.isVesperV7)?'skinned':'procedural';
-      const yaws=fighters.map((f,i)=>models[i].isBaked?0:steppedPivot(models[i].turn,f,Math.round(t*60),reduced));
-      const samples=models.some(m=>m.isBaked)?fighters.map((f,i)=>models[i].isBaked&&!motions[i]?.baked?
-        bakedFrame(f,t,fighters[1-i]):motions[i]):motions;
-      const poses=fighters.map((f,i)=>models[i].isBaked?null:(models[i].isVesperV7?sampleVesper:pose3D)(f,motions[i],t,models[i].plants,
-        {...presentation[i],guardMark:bakedGuardMark(fighters[1-i],f,samples[1-i]),cameraOpen:(1-Math.cos(yaws[i]))*.5}));
-      for(let i=0;i<fighters.length;i++)if(poses[i])plantDuringPivot(models[i].turn,fighters[i],poses[i],yaws[i]);
-      const visual=bakedImpactAnchor(hit,fighters,samples,ground)??reconcileContact(fighters,poses,yaws,hit);
+      const models=fighters.map((f,i)=>this.fighter(i,f.id,Boolean(f.alt)));
+      const visual=bakedImpactAnchor(hit,fighters,motions,ground);
       this.contactLight.intensity=hit&&!reduced?hit.energy*(hit.kind==='block'?1150:2800):0;
       if(this.contactLight.intensity){
         this.contactLight.position.set(visual?.x??hit.x,visual?.height??ground-hit.y,(visual?.z??26)+24);
@@ -191,28 +166,10 @@ export class Fight3D {
           y:(H*.5-q.y*RENDER_HEIGHT*.5-frame.y)/frame.scale,strike:visual.strike,source:visual.source};
       }
       for(let i=0;i<fighters.length;i++){
-        const f=fighters[i],model=models[i],pose=poses[i];
-        if(model.isBaked){
-          const frame=samples[i];
-          model.root.position.set(f.x,f.y||0,i===0?-2:2);
-          model.update(frame,t,f);
-          this.environment?.contact?.(i,f,contactFeet(frame));
-          continue;
-        }
-        const scale=Number.isFinite(pose.scale)?pose.scale:1;
-        const slip=sidestepDepth(f,fighters[1-i],reduced);
-        model.root.position.set(f.x,f.y||0,(i===0?-2:2)+slip);
-        model.root.rotation.y=yaws[i];
-        model.root.scale.setScalar(scale);
-        model.update(pose,t,f);
-        // Contact props are geometry, not Canvas decals; transform sole offsets
-        // through the real pivot so reflections don't jump to the wrong side.
-        if(this.environment?.contact){
-          const turn=Math.cos(yaws[i]);
-          const s=Math.sin(yaws[i]),j=pose.j.slice();
-          for(const a of [8,10]){const [x,y,z]=j[a];j[a]=[(turn*x+s*z)*(f.facing||1),y,-s*x+turn*z+slip];}
-          this.environment.contact(i,f,{...pose,j});
-        }
+        const f=fighters[i],model=models[i],sample=motions[i];
+        model.root.position.set(f.x,f.y||0,i===0?-2:2);
+        model.update(sample,f);
+        this.environment?.contact?.(i,f,contactFeet(sample));
       }
       this.renderer.render(this.scene,this.camera);
       return this.canvas;

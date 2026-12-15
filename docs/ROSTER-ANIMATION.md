@@ -1,0 +1,46 @@
+# Rift Rush: pre-rendered roster
+
+The client selects ready-rendered sprite frames for Kai, Vesper, Onyx, and
+Rei. All four fighters use the same renderer and file format; there is no
+character-specific runtime preview or live fighter skeleton. WebGL keeps the
+arena, lighting and floor; Canvas 2D retains the same frames and combat.
+
+Each character has 11 selectable attack clips plus movement, defense, and
+reaction clips. The clip selection is indexed by the existing action clock
+(including held frames during hitstop). The collider and simulation remain
+separate and unchanged. Hit effects use an authored contact marker when
+present, and use the combat event’s position as a fallback.
+
+Browser loading is scoped to the selected matchup. The original
+Vesper showcase’s authored frames were kept for the overlapping actions
+and resampled for a consistent roster texture budget. The old test URLs
+open the normal match experience.
+
+## Rebuild the art offline
+
+The archived authoring build is the Git revision
+`9f344449561bc25b593bedbeafe13300722f351c`. Use a separate checkout for its
+original Three.js authoring models and set `RIFT_ROOT` to that checkout’s
+`dist` directory when running the offline roster bake. Offline authoring
+is not part of the runtime or the public Site. See the bake script for
+the per-fighter CLI and asset paths.
+
+After checking out the authoring revision separately and installing
+Playwright and Sharp, run the following from this repository. Replace the
+reference checkout path with your own. Leave the browser app's `dist/`
+alone while generating.
+
+```sh
+export RIFT_ROOT=/path/to/authoring-checkout/dist
+export RIFT_OUT=/tmp/rift-roster
+RIFT_SCALE=.9 RIFT_POSE_MODULE=scripts/roster-bake/kai-onyx.mjs node scripts/roster-bake/bake.cjs kai
+RIFT_SCALE=1 RIFT_POSE_MODULE=scripts/roster-bake/kai-onyx.mjs node scripts/roster-bake/bake.cjs onyx
+RIFT_SCALE=.8 RIFT_POSE_MODULE=scripts/roster-bake/rei.mjs node scripts/roster-bake/bake.cjs rei
+node scripts/roster-bake/preserve.cjs "$RIFT_ROOT/assets/vesper-baked" /tmp/vesper-preserved
+RIFT_PRESERVE=/tmp/vesper-preserved RIFT_NEUTRAL_MODULE=scripts/roster-bake/vesper-approved-keys.mjs \
+  RIFT_POSE_MODULE=scripts/roster-bake/vesper-offline.mjs node scripts/roster-bake/bake.cjs vesper
+```
+
+Copy each fighter's manifest, fallback image and manifest-listed WebP sheets
+to `dist/assets/roster-baked/<fighter>/`. The resampler accepts the historical 1.5× web atlas or its 2× offline source.
+`npm test` verifies all attack contact frames and roster asset bounds.

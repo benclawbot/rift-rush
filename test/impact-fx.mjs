@@ -47,7 +47,7 @@ test('impact particles are deterministic, deflect on block, and Arena caps concu
   assert.equal(arena.shots.length,1);
 });
 test('with no pose solver baked impact uses the authored boot tip near the actual collision',()=>{
-  const a={x:587,y:0,facing:1,action:{name:'kick'}},b={x:706},motions=[{baked:true,rect:{tip:[96,218]}},{}];
+  const a={x:587,y:0,facing:1,action:{name:'kick'}},b={x:706},motions=[{baked:true,clip:'closeKick',rect:{tip:[96,218]}},{}];
   const base={owner:0,target:1,age:0,contact:'block',move:'kick',x:656,y:391};
   assert.deepEqual(bakedImpactAnchor(base,[a,b],motions,607),{x:683,y:389,z:-2,height:218,strike:'kick',source:'baked'});
   assert.equal(bakedImpactAnchor({...base,move:'punch'},[a,b],motions,607),null);

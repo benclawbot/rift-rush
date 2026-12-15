@@ -1,12 +1,5 @@
 import * as T from './vendor/three.module.js';
-import {useBakedVesper} from './vesper-baked.js';
-import {createFighterModel} from './fight-models3d.js';
-import {makeVesperV7,preloadVesperV7,useVesperV7} from './vesper-rig3d.js';
-import {sampleVesper} from './vesper-motion.js';
 import {createStage3D,STAGE_LIGHT_RIGS} from './fight-stage3d.js';
-import {pose3D} from './fight-pose3d.js';
-import {sampleMotion} from './motion.js';
-import {Combat} from './combat.js';
 import {cutStageBackdrop,depthForFrame,drawStageBackdrop,drawDepthPlates} from './stage-depth.js';
 
 export class Preview3D {
@@ -30,33 +23,17 @@ export class Preview3D {
     this.ticket=0;
   }
   clear(){
-    if(this.model){this.scene.remove(this.model.root);this.model.dispose?.();this.model=null;}
     if(this.stage){this.stage.dispose();this.stage=null;}
     this.back=null;this.plates=null;this.ready=false;this.last=-Infinity;this.elapsed=null;
   }
   async select({kind,id,canvas}){
     const ticket=++this.ticket;
     this.clear();this.out=canvas;
-    // MenuPreview uses the same baked idle frames even when WebGL is absent.
-    if(kind==='fighter'&&id===1&&useBakedVesper())return false;
+    if(kind==='fighter')return false; // Fighter previews are whole sprite images.
     const {width,height}=canvas;
     this.render.setSize(width,height,false);
     this.camera.aspect=width/height;
-    this.key.position.set(540,650,600);
-    if(kind==='fighter'){
-      this.camera.position.set(430,236,900);
-      this.camera.lookAt(0,185,0);
-      this.camera.fov=25.5;
-      this.rim.position.set(-500,330,-410);
-      this.key.color.setHex(0xe5efff);this.rim.color.setHex(0xffa877);this.bounce.groundColor.setHex(0x555168);
-      this.bounce.color.setHex(0xdfeeff);this.bounce.intensity=1.8;this.key.intensity=3;this.rim.intensity=1.7;
-      this.fighter=new Combat({p1:id,seed:31}).fighters[0];
-      this.fighter.poseFrames=30;
-      const skin=id===1&&useVesperV7()&&await preloadVesperV7();
-      if(ticket!==this.ticket)return false;
-      this.model=(skin&&makeVesperV7())||createFighterModel(T,id);
-      this.scene.add(this.model.root);
-    }else{
+    {
       const plate=new Image();plate.src='assets/arena'+id+'.webp';
       await plate.decode();
       if(ticket!==this.ticket)return false;
@@ -78,12 +55,6 @@ export class Preview3D {
     if(!this.ready||this.render.getContext().isContextLost()||(reduced&&this.elapsed!==null)||now-this.last<66)return false;
     this.last=now;if(this.elapsed===null)this.elapsed=now;
     const time=reduced?0:(now-this.elapsed)/1000;
-    if(this.model){
-      const motion=sampleMotion(this.fighter,time);
-      this.model.root.rotation.y=time?Math.sin(time*.85)*.08:0;
-      const pose=this.model.isVesperV7?sampleVesper(this.fighter,motion,time):pose3D(this.fighter,motion,time);
-      this.model.update(pose,time,this.fighter);
-    }
     this.stage?.update?.(time,Math.round(time*60));
     this.render.render(this.scene,this.camera);
     const c=this.out.getContext('2d'),{width,height}=this.out;

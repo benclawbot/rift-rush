@@ -5,12 +5,6 @@ import {lastReplayTick,replayStartX,replayControls} from './vesper-replay.js';
 const canvas=document.querySelector('#replay'),play=document.querySelector('#play');
 const slow=document.querySelector('#slow'),status=document.querySelector('#status'),effects=document.querySelector('#effects');
 const q=new URLSearchParams(location.search);
-if(!['vesper-baked','vesper-v8'].includes(q.get('art'))){
-  q.set('art','vesper-baked');
-  history.replaceState(null,'','?'+q);
-}
-const baked=q.get('art')==='vesper-baked';
-document.querySelector(baked?'#baked':'#live').setAttribute('aria-current','page');
 const arena=new Arena(canvas),step=1000/60,lastTick=lastReplayTick,stage=0;
 let effectsOn=q.get('fx')!=='off';
 function effectLabel(){effects.textContent='Hit effects '+(effectsOn?'on':'off');effects.setAttribute('aria-pressed',String(effectsOn));}
@@ -23,9 +17,8 @@ function reset(){
   [battle.fighters[0].x,battle.fighters[1].x]=replayStartX;
 }
 function setStatus(){
-  const model=canvas.dataset.vesperModel;
-  const text=model==='baked'?'Baked sprite frames active':model==='skinned'?'Previous live rig active':
-    baked?'Sprite preview unavailable on this renderer':'Live rig unavailable on this renderer';
+  const art=canvas.dataset.fighterArt;
+  const text=art==='baked'?'Pre-rendered fighter frames':art==='loading'?'Loading fighter frames…':'Some animation sheets are unavailable; using still artwork.';
   if(status.textContent!==text)status.textContent=text;
 }
 function draw(){

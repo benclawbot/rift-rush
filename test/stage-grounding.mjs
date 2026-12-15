@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {StageGrounding, groundProjection} from '../dist/stage-grounding.js';
-import {sampleMotion} from '../dist/motion.js';
 
 test('grounding follows each stage light, and the dry shrine has no mirror',()=>{
   const left=groundProjection(1,127,0),right=groundProjection(1,1160,0);
@@ -43,15 +42,15 @@ test('draw shares a low-res mask across both fighters and never mutates the samp
   try{
     const floor=new StageGrounding(), arena=context();
     const f={id:3,x:470,y:0,facing:1,pose:'idle',t:.43};
-    const motion=sampleMotion(f,5);
+    const motion={baked:true,scale:1,image:{},rect:{x:0,y:0,w:100,h:260,px:50,py:260}};
     const before=structuredClone(motion);
     floor.draw(arena,0,f,motion,607,24);
-    assert.equal(calls.splice(0).length,4); // three water bands, one cast
+    assert.equal(calls.splice(0).length,5); // one sprite, three water bands, one cast
     floor.draw(arena,0,{...f,id:1,facing:-1},motion,607,24,true);
-    assert.equal(calls.splice(0).length,2); // unanimated mirror, cast
+    assert.equal(calls.splice(0).length,3); // one sprite, unanimated mirror, cast
     floor.draw(arena,1,f,motion,607,24);
-    assert.equal(calls.length,1); // dry shrine only casts
-    assert.equal(calls[0],scratch);
+    assert.equal(calls.length,2); // one sprite, dry shrine only casts
+    assert.equal(calls[1],scratch);
     assert.equal(create,1);
     assert.equal(scratch.width*scratch.height,160*156);
     assert.deepEqual(motion,before);

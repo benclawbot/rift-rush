@@ -50,15 +50,15 @@ Double-tap a direction to dash. Crouch and kick to sweep. Crouch and press Heavy
 
 ## Art and soundtrack
 
-All four fighters use the facial artwork from their roster portraits directly in the arena. Their bodies remain articulated, with longer legs and torsos, smaller heads and gloves, and distinct movement for each fighter. Each fighter animates in place with a different idle rhythm and planted feet. The fight camera tightens at close range while stage scenery and weather move at separate depths; the HUD stays put. Kai and Rei's split scarves trail, droop and settle independently, and each special has effects timed to its actual contact frames. Combat rules and input timings are unchanged.
+Kai, Vesper, Onyx, and Rei use pre-rendered, character-specific frame sequences. Each of the 44 selectable attacks has a dedicated clip timed to the existing combat state. No live fighter rig or skinning is needed on the player's device. The 3D arena, distance-sensitive camera, stage weather and local hit effects remain. Covers the same matches in Canvas compatibility mode.
 
-Visual comparisons used publisher-supplied match frames from [Street Fighter 6](https://store.steampowered.com/app/1364780/Street_Fighter_6/) and [Mortal Kombat 1](https://store.steampowered.com/app/1971870/Mortal_Kombat_1/): planted feet, readable full-body silhouettes, and a camera that gives the fighters room without making them tiny. No reference art is used in Rift Rush.
+Effects distinguish a blocked hit, a clean hit, a counter and a super. The [impact replay](https://rift-rush.benclawbot.chatgpt.site/vesper-lab.html) has a hit-effects switch and half-speed playback. System reduced motion uses a small, stationary contact marker instead of flying particles or a flash.
 
 The stages have separate stereo battle tracks by MintoDog: **Hard Battle 2** at Neon Heights, **Heavy Battle 2** at Ember Shrine, and **Hard Battle 1** at Storm Harbor. The fight tracks are bundled locally and licensed CC0. Menu music, fight announcements, and impact sounds are unchanged.
 
 ## Run locally
 
-The game uses native ES modules, Canvas 2D, and Web Audio. All art, fonts, and sounds ship with the game. No build step or install is required.
+The game uses native ES modules, WebGL2 with Canvas 2D fallback, and Web Audio. All art, fonts, and sounds ship with the game. No build step or install is required.
 
 ```sh
 python3 -m http.server 3000 --directory dist
@@ -68,11 +68,11 @@ Open [localhost on port 3000](http://localhost:3000/). Run `npm test` with a cur
 
 ## Credits
 
-[Audio sources, artists, and licenses](CREDITS.md) cover Aimee Smith’s announcer recordings and Independent.nu’s hit sounds. Barlow and Barlow Condensed by Jeremy Tribby are included under the [SIL Open Font License](dist/assets/barlow-LICENSE.txt). The game uses original illustrations generated for Rift Rush, with portrait-based fighter heads, code-drawn bodies, and animated effects.
+[Audio sources, artists, and licenses](CREDITS.md) cover Aimee Smith’s announcer recordings and Independent.nu’s hit sounds. Barlow and Barlow Condensed by Jeremy Tribby are included under the [SIL Open Font License](dist/assets/barlow-LICENSE.txt). The game uses original illustrations generated for Rift Rush, with originally authored characters, pre-rendered fighter frames and animated effects.
 
 ### 3D match presentation
 
-Matches use original WebGL2 mesh fighters, independently turning feet, planted stances, and dimensional arenas in front of painted backdrops. The camera moves closer during exchanges and widens for jumps and corner-to-corner spacing. Side-view movement, frame data and hitboxes are unchanged. Canvas is available automatically if WebGL2 is unavailable or by appending `?render=2d`. The Screen Shake setting and system reduced-motion preference govern the brief camera kick on heavy hits and supers.
+Matches use pre-rendered fighters in dimensional arenas in front of painted backdrops. The camera moves closer during exchanges and widens for jumps and corner-to-corner spacing. Side-view movement, frame data and hitboxes are unchanged. Canvas is available automatically if WebGL2 is unavailable or by appending `?render=2d`. The Screen Shake setting and system reduced-motion preference govern the brief camera kick on heavy hits and supers.
 
 #### Match and production notes
 
@@ -83,9 +83,9 @@ The camera moves in the 3D scene itself while keeping effects anchored to combat
 - Automatic 3D settings give touch devices less GPU work. For troubleshooting add `?quality=low`, `?quality=medium` or `?quality=high`. Sustained slow frames reduce render resolution, not simulation rate. `?render=2d` bypasses WebGL entirely.
 - All models, stages, effects and costumes are original. No reference game footage, characters, branding or code ship with the build.
 
-#### V5 presentation
+#### Fight presentation
 
-Close-range guards and throws share a visual contact point and release pose. Fighter turns use an animated 3D pivot without changing the simulator's facing rules. Opening and knockout cues keep out of the fight, and the camera budgets room for high attacks while settling more gently after landings. In **Options**, the graphics status distinguishes WebGL 3D from Canvas compatibility mode and shows why a fallback happened when known. Browser hardware support still controls which mode is available.
+Fighter frames are selected deterministically from the combat clock and reverse with the simulator’s facing rules. Opening and knockout cues stay clear of the fight, and the camera makes room for high attacks and landings. In **Options**, the graphics status distinguishes WebGL 3D from Canvas compatibility mode and shows why a fallback happened when known. Browser hardware support still controls which mode is available.
 
 #### Sound and learning the game
 
