@@ -82,3 +82,7 @@ The camera moves in the 3D scene itself while keeping effects anchored to combat
 - **Training → Pause → Training controls** has input history, a frame display and dummy recording/replay. While recording, the first controller drives the dummy. Recordings last up to eight seconds.
 - Automatic 3D settings give touch devices less GPU work. For troubleshooting add `?quality=low`, `?quality=medium` or `?quality=high`. Sustained slow frames reduce render resolution, not simulation rate. `?render=2d` bypasses WebGL entirely.
 - All models, stages, effects and costumes are original. No reference game footage, characters, branding or code ship with the build.
+
+#### V5 presentation
+
+Close-range guards and throws share a visual contact point and release pose. Fighter turns use an animated 3D pivot without changing the simulator's facing rules. Opening and knockout cues keep out of the fight, and the camera budgets room for high attacks while settling more gently after landings. In **Options**, the graphics status distinguishes WebGL 3D from Canvas compatibility mode and shows why a fallback happened when known. Browser hardware support still controls which mode is available.

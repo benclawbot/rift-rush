@@ -7,6 +7,27 @@ const STAGES=[
   {name:'Ember Shrine',edge:567,base:0x633e2a,metal:0x342118,rim:0x74402c,trim:0xa36129},
   {name:'Storm Harbor',edge:514,base:0x28434a,metal:0x1b292d,rim:0x50646b,trim:0x9c7842},
 ];
+// Scene lighting is motivated by the landmarks in each stage's original
+// art. Local sources use a bounded power; storm flashes are skipped under
+// reduced motion. Positions are stage world units (x, up, forward).
+export const STAGE_LIGHT_RIGS=[
+  {sky:0xb5adf3,bounce:0x5a385f,key:0xd7dcec,rim:0xe759b7,fill:0x8fb4e6,
+    source:[302,585,500],rimSource:[995,386,-710],hemiPower:1.44,keyPower:2.8,rimPower:2.1,fillPower:.67,
+    practicals:[{pos:[58,131,-385],color:0x91c8e9,power:14000},{pos:[1247,148,-425],color:0xf261a8,power:18500}]},
+  {sky:0xffd6a5,bounce:0x945235,key:0xffefd9,rim:0xffb777,fill:0xe2c1b2,
+    source:[396,780,478],rimSource:[1155,680,-1000],hemiPower:1.37,keyPower:2.45,rimPower:3.2,fillPower:.52,
+    practicals:[{pos:[-19,79,-255],color:0xff9a46,power:25000},{pos:[1244,85,-280],color:0xff8f42,power:26000}]},
+  {sky:0xb2d8e8,bounce:0x374e60,key:0xd6e8ff,rim:0x69e8de,fill:0xe6c4af,
+    source:[982,835,-112],rimSource:[940,560,-1090],hemiPower:1.24,keyPower:2.8,rimPower:2.65,fillPower:.74,
+    practicals:[{pos:[84,143,-656],color:0xe68f52,power:15500},{pos:[1205,175,-725],color:0x77abb2,power:13000}]},
+];
+export function stageWeatherFlash(stage,time,reduced=false){
+  if(stage!==2||reduced||!Number.isFinite(time))return 0;
+  const t=((Math.round(time*60)+198)%430+430)%430;
+  if(t<3)return 1-t*.28;
+  if(t<12)return (1-(t-3)/9)*.47;
+  return 0;
+}
 const rand=seed=>()=>((seed=Math.imul(1664525,seed)+1013904223)>>>0)/4294967296;
 
 // Separate photo UVs from world-space relief: highlights and seams stay on the
@@ -64,7 +85,7 @@ function surface(T,wood,stage){
 // filter and not an expensive extra planar reflection render.
 function deckFinish(mat,stage,edge,time){
   const wood=stage===1;
-  mat.customProgramCacheKey=()=>`rift-deck-v2:${stage}`;
+  mat.customProgramCacheKey=()=>`rift-deck-v3:${stage}`;
   mat.onBeforeCompile=shader=>{
     shader.uniforms.deckClock=time;
     shader.vertexShader=shader.vertexShader
@@ -89,9 +110,13 @@ ${wood?'diffuseColor.rgb*=.94+.10*sin(deck.y*1.77+.6*sin(deck.x*.08));':''}`)
 float fromEdge=max(0.0,deck.y-(${edge.toFixed(2)}));
 float lc=deck.x/${wood?'226.0':'248.0'};
 float spill=pow(clamp(1.0-2.0*abs(fract(lc+.5)-.5),0.0,1.0),3.0);
-float splash=.78+.16*sin(deck.x*.07+deck.y*.113)+.06*sin(deck.y*.16+deckClock*2.65);
-vec3 tint=${wood?'vec3(.79,.29,.064)':stage===0?'mix(vec3(.72,.13,.48),vec3(.15,.46,.56),step(.7,fract(floor(lc+.5)*.38)))':'vec3(.12,.38,.45)'};
-totalEmissiveRadiance+=tint*exp(-fromEdge*${wood?'.0083':'.0054'})*spill*splash*${wood?'.125':'.16'};
+float splash=.79+.14*sin(deck.x*.07+deck.y*.113)+.07*sin(deck.y*.16+deckClock*2.65);
+vec3 tint=${wood?'vec3(.79,.29,.064)':stage===0?'mix(vec3(.62,.13,.42),vec3(.15,.42,.56),step(.7,fract(floor(lc+.5)*.38)))':'vec3(.12,.38,.45)'};
+totalEmissiveRadiance+=tint*exp(-fromEdge*${wood?'.0083':'.0054'})*spill*splash*${wood?'.115':'.153'};
+float sideA=pow(max(0.0,1.0-length((deck-vec2(68.0,-390.0))/vec2(270.0,425.0))),2.3);
+float sideB=pow(max(0.0,1.0-length((deck-vec2(1194.0,-430.0))/vec2(330.0,720.0))),2.2);
+totalEmissiveRadiance+=${wood?'vec3(.51,.21,.065)':stage===0?'vec3(.18,.34,.39)':'vec3(.47,.21,.093)'}*sideA*.28;
+totalEmissiveRadiance+=${wood?'vec3(.55,.21,.065)':stage===0?'vec3(.42,.15,.29)':'vec3(.18,.41,.36)'}*sideB*.31;
 `);
   };
 }
@@ -162,9 +187,9 @@ export function createStage3D(T,scene,stageIndex=0,{plate,quality,reduced=global
     map.colorSpace=T.SRGBColorSpace;
     map.wrapS=map.wrapT=T.MirroredRepeatWrapping;map.needsUpdate=true;
     floorMaterial.map=map;
-    floorMaterial.color.setScalar(wood?.52:.48);
+    floorMaterial.color.setScalar(wood?.47:.37);
     floorMaterial.emissiveMap=map;
-    floorMaterial.emissive.setScalar(wood?.081:.094);
+    floorMaterial.emissive.setScalar(wood?.052:.057);
     floorMaterial.needsUpdate=true;
   }
   if(source){
@@ -278,11 +303,15 @@ export function createStage3D(T,scene,stageIndex=0,{plate,quality,reduced=global
       rod([x-side*31,111,z-11],[x-side*34,159,z-12],7.5,0x413841);
       rod([x-side*35,158,z-12],[x-side*119,159,z-18],7.5,0x413841);
       rod([x-side*88,162,z-22],[x-side*157,163,z-22],2.4,0x8b707d);
+      const lx=x-side*87, lz=z-190;
+      rod([lx,12,lz],[lx,162,lz],6,0x453940);
+      rod([lx,160,lz],[lx+side*51,176,lz],5.4,0x54404c);
+      bar(0x443540,lx+side*53,171,lz,29,14,18,0,0,.19*side);
+      lamp(side<0?0x8ab0b4:0xbb608a,lx+side*52,166,lz+10,21,2.2,4,0,0,.19*side);
+      shine(side<0?0x8ab0b4:0xbb608a,lx+side*49,166,lz+28,71,33);
     }
     observer(159,pz-72,204,0x3b3445,0x433847,0x20232e,0x826f70,-.3);
-    observer(225,pz-96,215,0x32282f,0x453041,0x282536,0x8c6b68,.81);
-    observer(1083,pz-84,212,0x484354,0x3e3b42,0x211f22,0x876a66,.7);
-    observer(1144,pz-123,202,0x4c3847,0x54394c,0x2a253a,0x87605f,-.2);
+    observer(1137,pz-117,188,0x46404e,0x3a373f,0x282734,0x77575b,.7);
   }else if(wood){
     // Carved timber gallery. Its depth sits between the distant torii and
     // the deck. Round brass finials and the angled top catch sunset.
@@ -311,9 +340,39 @@ export function createStage3D(T,scene,stageIndex=0,{plate,quality,reduced=global
       bar(0x533121,x,64,pz+13,217,3,11);
       for(let j=-5;j<=5;j++)bar(0x653923,x+j*18,43,pz+14,1,39,1);
     }
-    observer(168,pz-113,205,0x614829,0x674c44,0x44352e,0x997450,-.3);
-    observer(231,pz-128,197,0x57473c,0x744f42,0x3a2c30,0x97755c,.35);
-    observer(1137,pz-99,221,0x51413a,0x65473d,0x493531,0x9c7358,.1);
+    // Three-quarter side torii at the rear right: tapered uprights, angled
+    // crossbeams and cloth ties replace placeholder crowd shapes.
+    const gateX=toWorld(1128,pz-130), gz=pz-130;
+    for(const side of [-1,1]){
+      const px=gateX+side*94, z=gz+side*55;
+      round(0x514041,px,8,z,75,16,72);
+      round(0x74523c,px,20,z,57,12,56);
+      rod([px,24,z],[px-side*10,214,z],13,0x754032);
+      rod([px+side*3,34,z+10],[px-side*7,207,z+14],2.3,0xa36849);
+      bar(0x3b2b28,px-side*7,170,z+2,36,7,33,0,.28);
+    }
+    rod([gateX-136,173,gz-74],[gateX+139,174,gz+77],7.6,0x794631);
+    rod([gateX-146,220,gz-82],[gateX+146,227,gz+83],10,0x59352c);
+    for(let j=-5;j<=5;j++){
+      const px=gateX+j*26,z=gz+j*14;
+      bar(0x4a352d,px,227+j*.45,z,30,11,23,0,-.50,.04);
+    }
+    bar(0x8f593b,gateX,199,gz+6,26,33,9,0,-.50);
+    // Quiet eaves and prayer ties on the opposite side; no cutout spectators
+    // in the shrine. Dark solid shape low in frame contrasts the orange sky.
+    const rackX=toWorld(109,pz-111), rz=pz-111;
+    for(const side of [-1,1]){
+      const px=rackX+side*80,z=rz-side*20;
+      bar(0x463228,px,69,z,16,138,15,0,.18);
+      bar(0x5e3c2d,px,111,z,20,7,20,0,.18);
+    }
+    rod([rackX-91,138,rz+21],[rackX+91,138,rz-21],6.4,0x694833);
+    rod([rackX-82,105,rz+20],[rackX+82,104,rz-20],2.8,0x936a47);
+    for(let i=-5;i<=5;i++){
+      const px=rackX+i*13.5,z=rz-i*3.1;
+      const len=13+r()*15;
+      bar(i%3===0?0x8b4b33:0xb48b65,px,102-len*.5,z,6+r()*3,len,1.2,.15+r()*.22,0,.18-r()*.36);
+    }
     for(const edge of [-1,1]){
       const z=-275,x=toWorld(CX+edge*587,z);
       bases.push([x,z,203,254]);
@@ -382,24 +441,42 @@ export function createStage3D(T,scene,stageIndex=0,{plate,quality,reduced=global
     }
     for(const side of [-1,1]){
       const pz=rear-150,x=toWorld(640+side*552,pz);
-      bar(0x334248,x,-19,pz,301,35,326);
-      bar(0x54686c,x,0,pz,301,3,324);
-      bar(0x273c44,x,-39,pz+128,286,53,30);
-      bar(0x334e54,x,43,pz+120,301,53,72,0,.02*side);
+      bar(0x2e383b,x,-19,pz,301,35,326);
+      bar(0x404645,x,0,pz,301,3,324);
+      bar(0x262e32,x,-41,pz+128,286,63,30);
+      bar(0x363d3b,x,43,pz+120,301,53,72,0,.02*side);
+      for(const offset of [-118,96]){
+        bar(0x2b3739,x+offset,-37,pz+145,31,77,26);
+        rod([x+offset,3,pz+150],[x+offset-40*side,-63,pz+92],5.9,0x394445);
+        bar(0x5d5d54,x+offset,4,pz+161,44,3,17);
+      }
       bar(0x465d60,x,67,pz+121,311,5,78,0,.02*side);
       for(const j of [-1,0,1]){
         const sx=x+j*74;
         bar(0x263439,sx,42,pz+158,42,3,3);
         bar(0x788081,sx,43,pz+159,32,.9,2);
       }
+      const ux=x+side*132,uz=pz-52;
+      rod([ux,1,uz],[ux,212,uz],7.3,0x4c514e);
+      rod([ux,204,uz],[ux-side*49,207,uz],5.7,0x4e5652);
+      bar(0x535151,ux-side*51,208,uz,31,13,20,0,.17);
+      lamp(side<0?0xda9b63:0x86adad,ux-side*51,205,uz+11,22,5,2);
+      shine(side<0?0xc97746:0x739da4,ux-side*51,205,uz+15,140,96);
       for(const offset of [-138,138]){
         rod([x+offset,5,pz+172],[x+offset,108,pz+174],3.8,0x667175);
         rod([x+offset,6,pz-166],[x+offset,105,pz-164],3.8,0x667175);
         rod([x+offset,105,pz-164],[x+offset,107,pz+172],3.6,0x667175);
       }
     }
-    observer(154,rear-137,197,0x424946,0x46574d,0x27343b,0x7a6b5a,.2);
-    observer(1100,rear-197,206,0x535a51,0x4b5854,0x2b3740,0x796950,.65);
+    // Stacked mooring coils and adjustable dock bumpers instead of people
+    // on the isolated apron. Soft edge texture and wear come from the same
+    // material as the bollards, so the additions sit in one scene.
+    for(const sx of [119,1158]){
+      const z=rear-36,x=toWorld(sx,z);
+      round(0x353431,x,9,z,77,9,72);
+      for(let j=0;j<4;j++)round(0x645954,x+(j%2)*3,16+j*6,z+j*1.6,63-j*2,7,60-j*3);
+      round(0x373b3c,x,40,z+9,31,5,29);
+    }
   }
   for(const {shape,material,items} of batches.values()){
     const m=own(new T.InstancedMesh(shape,material,items.length));
@@ -421,8 +498,8 @@ export function createStage3D(T,scene,stageIndex=0,{plate,quality,reduced=global
     m.name='Distant spectators';root.add(m);
     return m;
   };
-  const bodies=standPart(body,watchers.length*8);
-  const faces=standPart(head,watchers.length*5);
+  const bodies=watchers.length?standPart(body,watchers.length*8):null;
+  const faces=watchers.length?standPart(head,watchers.length*5):null;
   function part(mesh,i,x,y,z,w,h,d,rx=0,ry=0,rz=0){
     dummy.position.set(x,y,z);dummy.rotation.set(rx,ry,rz);dummy.scale.set(w,h,d);
     dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
@@ -436,6 +513,7 @@ export function createStage3D(T,scene,stageIndex=0,{plate,quality,reduced=global
     for(let j=0;j<5;j++)faces.setColorAt(i*5+j,tint.set(j===0||j===3?p.hood:j===4?0x2c262d:p.skin));
   }
   function onlookers(time){
+    if(!watchers.length)return;
     for(let i=0;i<watchers.length;i++){
       const o=watchers[i],{x,z,height:h,phase}=o;
       const sign=x<CX?1:-1, sway=5*Math.sin(time*.84+phase), p=2.4*Math.sin(time*1.3+phase);
@@ -476,7 +554,7 @@ export function createStage3D(T,scene,stageIndex=0,{plate,quality,reduced=global
   // Wet sole glints follow each sole. They read as compression glints in
   // shallow water, not a mirror double of the fighter.
   const glintMat=!wood?own(new T.MeshBasicMaterial({map:glowTex,transparent:true,
-    blending:T.AdditiveBlending,depthWrite:false,toneMapped:false,opacity:.42})):null;
+    blending:T.AdditiveBlending,depthWrite:false,toneMapped:false,opacity:.31})):null;
   const glints=glintMat?own(new T.InstancedMesh(pane,glintMat,4)):null;
   const wetGlint=new T.Color(stage===0?0xa363c0:0x52adb4);
   if(glints){
@@ -489,12 +567,12 @@ export function createStage3D(T,scene,stageIndex=0,{plate,quality,reduced=global
     const k=bases.length+slot*3, dir=f.facing<0?-1:1, scale=pose.scale||1;
     const rise=Math.max(0,f.y||0);
     const width=Math.max(.44,1-rise/350);
-    shadow(k,f.x-10*dir,0,(f.pose==='down'?650:420)*width,456*width);
+    shadow(k,f.x-12*dir,-31,(f.pose==='down'?675:478)*width,529*width);
     for(let a=0;a<2;a++){
       const [x,y,z]=pose.j[a?8:10], foot=a?pose.farFoot:pose.nearFoot;
       const weight=Math.max(0,Math.min(1,(53-rise-y)/36));
       const dx=f.x+dir*(x+10)*scale, dz=(slot?2:-2)+z*scale;
-      shadow(k+1+a,dx,dz,184*weight,171*weight,(foot?.yaw||0)*dir);
+      shadow(k+1+a,dx,dz,220*weight,199*weight,(foot?.yaw||0)*dir);
       if(glints){
         const index=slot*2+a;
         part(glints,index,dx+2*dir,.52,dz+48*weight,91*weight,275*weight,1,-Math.PI/2);
@@ -509,10 +587,10 @@ export function createStage3D(T,scene,stageIndex=0,{plate,quality,reduced=global
   const ripples=[];
   let water;
   if(!wood&&!reduced){
-    const count=quality==='low'?12:29;
+    const count=quality==='low'?9:20;
     const wave=own(new T.RingGeometry(.925,1,22));
     const sheen=own(new T.MeshBasicMaterial({transparent:true,depthWrite:false,
-      blending:T.AdditiveBlending,toneMapped:false,opacity:.27}));
+      blending:T.AdditiveBlending,toneMapped:false,opacity:.2}));
     water=own(new T.InstancedMesh(wave,sheen,count));
     water.name='Rain impacts';water.frustumCulled=false;
     water.instanceMatrix.setUsage(T.DynamicDrawUsage);

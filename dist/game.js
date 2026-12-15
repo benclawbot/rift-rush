@@ -4,6 +4,7 @@ import {AudioEngine,combatCue} from './audio.js';
 import {Combat} from './combat.js';
 import {Arena} from './arena.js';
 import {TrainingLab,TrainingCombat} from './training.js';
+import {MatchUI,MenuPreview,rendererLabel,spotlight} from './game-ui.js';
 
 const $=s=>document.querySelector(s), game=$('#game'), screen=$('#screen'), footer=$('#footer'), utility=$('#utility');
 const practiceStyle=document.createElement('style');
@@ -25,6 +26,19 @@ const audio=new AudioEngine();
 const sound=()=>{audio.volume(prefs.music/10,prefs.effects/10);audio.mute(prefs.muted)};
 sound();
 const arena=new Arena($('#battle'));
+const matchUI=new MatchUI(game);
+const menuPreview=new MenuPreview();
+function paintRendererStatus(){
+  const block=$('#renderer-status');if(!block)return;
+  const {renderer,rendererReason}=arena.canvas.dataset;
+  const mode=renderer==='loading-3d'&&arena.three?'ready-3d':renderer;
+  const status=rendererLabel(mode,rendererReason,arena.three?.quality);
+  block.dataset.tone=status.tone;
+  block.querySelector('strong').textContent=status.name;
+  block.querySelector('span').textContent=status.detail;
+}
+new MutationObserver(paintRendererStatus).observe(arena.canvas,{attributes:true,attributeFilter:['data-renderer','data-renderer-reason']});
+void arena.threeReady?.then(paintRendererStatus);
 const input=new Input({
   onNav:nav, onDevice:()=>{buttons();if(view==='guide')guideContent()},
   onChange:(pads,lost)=>{
@@ -58,6 +72,8 @@ function wipe(){
 function setView(next,at=0){
   if(next!==view && ['select','stage','fight','home'].includes(next) && !['pause','guide','mapping','options'].includes(view))wipe();
   view=game.dataset.screen=next;cursor=at;choices=[];input.clear();
+  if(!['select','stage'].includes(view))menuPreview.stop();
+  if(view!=='fight')matchUI.hide();
   const showArena=['pause','result','fight'].includes(view)||(['guide','mapping'].includes(view)&&returnTo==='pause');
   $('#battle').hidden=!showArena;$('#touch').hidden=next!=='fight';screen.innerHTML='';
   if(view==='home')audio.music('menu');
@@ -100,6 +116,9 @@ function active(n,sfx=true){
   });
   if(view==='select'){
     const f=roster[cursor];$('.selection-info .text').innerHTML='<div class="tag" style="color:'+f.color+'">'+f.role+' &nbsp;/&nbsp; '+f.special+'</div><p>'+f.tip+'</p>';
+    menuPreview.select($('[data-selection-preview]'),'fighter',cursor);
+  }else if(view==='stage'){
+    menuPreview.select($('[data-selection-preview]'),'stage',cursor);
   }
 }
 function home(){
@@ -120,19 +139,19 @@ function pick(player){
     }else if(player===0){picked[1]=(id+1)%4;pick(1)}else stageSelect();
   });
   const who=player===0?'Player 1':mode==='training'?'Opponent':'Player 2';
-  screen.innerHTML='<section class="panel">'+head(modes[mode]+' &nbsp;/&nbsp; '+who,player===1&&mode==='training'?'Choose opponent':'Choose fighter')+
-    '<div class="picks">'+roster.map((f,i)=>'<button class="pick" data-i="'+i+'" style="--accent:'+f.color+'"><span class="portrait" style="--x:'+(i%2*100)+'%;--y:'+(i>1?100:0)+'%"></span>'+
+  screen.innerHTML='<section class="panel selection-panel">'+head(modes[mode]+' &nbsp;/&nbsp; '+who,player===1&&mode==='training'?'Choose opponent':'Choose fighter')+
+    '<div class="selection-workbench">'+spotlight('fighter')+'<div class="selection-controls"><div class="picks">'+roster.map((f,i)=>'<button class="pick" data-i="'+i+'" style="--accent:'+f.color+'"><span class="portrait" style="--x:'+(i%2*100)+'%;--y:'+(i>1?100:0)+'%"></span>'+
       (player===1&&picked[0]===i?'<span class="number locked">P1</span>':'')+'<span class="name">'+f.name+'</span></button>').join('')+
-    '</div><div class="selection-info"><div class="text"></div><button class="cta" data-do="ok">'+(mode==='arcade'?'Start arcade':'Confirm')+'</button></div></section>';
+    '</div><div class="selection-info"><div class="text"></div><button class="cta" data-do="ok">'+(mode==='arcade'?'Start arcade':'Confirm')+'</button></div></div></div></section>';
   active(cursor,false);
 }
 function stageSelect(){
   setView('stage',stage);
   if(picked.every(id=>Number.isInteger(id)&&roster[id]))void arena.prewarm?.(picked[0],picked[1],stage);
   choices=stages.map((s,i)=>()=>{stage=i;beginMatch()});
-  screen.innerHTML='<section class="panel">'+head(modes[mode],'Choose stage')+'<div class="picks stages">'+
-    stages.map((name,i)=>'<button class="pick stage" style="--accent:#ff641a" data-i="'+i+'"><span class="stage-bg" style="background-image:url(assets/arena'+i+'.webp)"></span><span class="name">'+name+'</span></button>').join('')+
-    '</div><div class="selection-info"><h2>'+roster[picked[0]].name+' <span style="color:var(--orange)">vs</span> '+roster[picked[1]].name+'</h2><button class="cta" data-do="ok">Fight</button></div></section>';
+  screen.innerHTML='<section class="panel selection-panel stage-panel">'+head(modes[mode],'Choose stage')+'<div class="selection-workbench">'+spotlight('stage')+'<div class="selection-controls"><div class="picks stages">'+
+    stages.map((name,i)=>'<button class="pick stage" style="--accent:#ff641a" data-i="'+i+'"><span class="stage-bg" style="background-image:url(assets/stage-previews/stage-'+i+'.webp),url(assets/arena'+i+'.webp)"></span><span class="name">'+name+'</span></button>').join('')+
+    '</div><div class="selection-info"><h2>'+roster[picked[0]].name+' <span style="color:var(--orange)">vs</span> '+roster[picked[1]].name+'</h2><button class="cta" data-do="ok">Fight</button></div></div></div></section>';
   active(cursor,false);
 }
 function rows(label,title,items,extra='',shade=false){
@@ -152,7 +171,8 @@ function options(at=0){
     ['First stick in versus',adjust('swap',v=>!v),prefs.swap?'Player 2':'Player 1'],
     ['Controls & moves',()=>openGuide() ],
     ['Main menu',home],
-  ]);
+  ],'<aside id="renderer-status" class="renderer-status" role="status" aria-label="Current graphics renderer"><b>Graphics renderer</b><strong></strong><span></span></aside>');
+  paintRendererStatus();
 }
 function openGuide(){
   if(view==='fight')pause();
@@ -266,7 +286,11 @@ game.addEventListener('pointermove',e=>{
 });
 game.addEventListener('click',e=>{
   const button=e.target.closest('button');if(!button)return;
-  if(button.dataset.i!==undefined){const step=e.target.closest('[data-step]');perform(+button.dataset.i,Number(step?.dataset.step)||1)}
+  if(button.dataset.i!==undefined){
+    const i=Number(button.dataset.i);
+    if((view==='select'||view==='stage')&&i!==cursor){active(i);return;}
+    const step=e.target.closest('[data-step]');perform(i,Number(step?.dataset.step)||1);
+  }
   else if(button.dataset.tab!==undefined){audio.sfx('move');guide(+button.dataset.tab)}
   else if(button.dataset.do)nav(button.dataset.do);
 });
@@ -319,7 +343,9 @@ function step(){
   }
 }
 function draw(){
-  arena.draw(combat,{frame,finish,wins,round,stage,bout,mode,shake:prefs.shake,dummy:dummyModes[dummy],labels:[4,5,6,7,10].map(actionLabel),best,training:mode==='training'?training.snapshot(combat):null});
+  const snapshot=mode==='training'?training.snapshot(combat):null;
+  const hud=matchUI.update(combat,{round,training:snapshot,dummy:dummyModes[dummy],best,label:actionLabel,visible:view==='fight'});
+  arena.draw(combat,{frame,finish,wins,round,stage,bout,mode,shake:prefs.shake,dummy:dummyModes[dummy],labels:[4,5,6,7,10].map(actionLabel),best,training:snapshot,...hud});
 }
 function pause(at=0){
   if(!combat)return;
@@ -378,7 +404,10 @@ function render(time){
     elapsed+=dt;
     while(elapsed>=1000/60 && view==='fight'){elapsed-=1000/60;step()}
     if(view==='fight')draw();
-  }else elapsed=0;
+  }else {
+    elapsed=0;
+    if(view==='select'||view==='stage')menuPreview.tick(time);
+  }
   requestAnimationFrame(render);
 }
 window.addEventListener('blur',()=>{if(view==='fight')pause()});

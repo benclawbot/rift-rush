@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.js';
-import {cameraSpec,useThreePreview,chooseFightQuality,qualityTiers,FightRenderBudget,pairThrowGrip} from '../dist/fight-3d.js';
+import {cameraSpec,useThreePreview,chooseFightQuality,qualityTiers,FightRenderBudget} from '../dist/fight-3d.js';
 import {createFighterModel} from '../dist/fight-models3d.js';
 import {pose3D} from '../dist/fight-pose3d.js';
 import {Combat} from '../dist/combat.js';
@@ -76,19 +76,4 @@ test('adaptive quality shrinks real pixel/shadow cost, ignores inactive time, an
   assert.equal(gov.scale,lowered);
   for(let i=0;i<540;i++)gov.sample(t+=1000/60);
   assert.ok(gov.scale>lowered&&gov.scale<=.83);
-});
-
-test('a short throw reconciles the rendered grip in both directions, not gameplay state',()=>{
-  for(const dir of [-1,1]){
-    const fighters=[{x:640-56*dir,y:0,facing:dir},{x:640+56*dir,y:0,facing:-dir}];
-    const poses=[{j:Array.from({length:7},()=>[145,130,0])},{j:[[0,100,0],[0,166,0]]}];
-    const before=structuredClone(fighters);
-    pairThrowGrip(fighters,poses,{owner:0,target:1,kind:'throw',energy:1});
-    assert.ok(poses[0].j[6][0]<145&&poses[0].j[6][1]>130);
-    assert.deepEqual(fighters,before);
-    fighters[1].y=32;
-    const airborne=structuredClone(poses);
-    pairThrowGrip(fighters,poses,{owner:0,target:1,kind:'throw',energy:1});
-    assert.deepEqual(poses,airborne);
-  }
 });

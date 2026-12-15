@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import * as T from '../dist/vendor/three.module.js';
-import {createStage3D} from '../dist/fight-stage3d.js';
+import {createStage3D,stageWeatherFlash,STAGE_LIGHT_RIGS} from '../dist/fight-stage3d.js';
 import {cameraSpec} from '../dist/fight-3d.js';
 import {pose3D} from '../dist/fight-pose3d.js';
 import {Combat} from '../dist/combat.js';
@@ -33,9 +33,10 @@ test('background motion respects accessibility, contact follows the pose, resour
   for(const quality of ['low','high'])for(const reduced of [true,false])for(const id of [0,1,2]){
     const stage=createStage3D(T,scene,id,{quality,reduced});
     const items=stage.root.children, s=stage.root.getObjectByName('Distant spectators');
-    const before=[...s.instanceMatrix.array];
+    const before=s?[...s.instanceMatrix.array]:null;
     stage.update(.5,30);
-    assert.equal(s.instanceMatrix.array.every((v,i)=>v===before[i]),reduced);
+    if(s)assert.equal(s.instanceMatrix.array.every((v,i)=>v===before[i]),reduced);
+    assert.equal(!!s,id===0);
     assert.equal(!!stage.root.getObjectByName('Rain impacts'),!reduced&&id!==1);
     assert.ok(items.length<=12);
     const shadow=stage.root.getObjectByName('Contact shadows'), bases=shadow.count;
@@ -55,4 +56,23 @@ test('background motion respects accessibility, contact follows the pose, resour
     assert.ok(tri<23500,`stage ${id}: ${tri} triangles`);
     stage.dispose();assert.equal(scene.children.length,0);
   }
+});
+
+test('practical lights remain bounded and storm pulses respect reduced motion',()=>{
+  assert.equal(STAGE_LIGHT_RIGS.length,3);
+  assert.equal(new Set(STAGE_LIGHT_RIGS.map(r=>r.rim)).size,3);
+  for(const r of STAGE_LIGHT_RIGS){
+    assert.ok(r.source.every(Number.isFinite)&&r.rimSource.every(Number.isFinite));
+    assert.ok(r.practicals.length===2 && r.practicals.every(p=>p.power>0 && p.power<30000 && p.pos.every(Number.isFinite)));
+  }
+  let p=0, lit=0;
+  for(let i=-430;i<430;i++){
+    const t=i/60, flash=stageWeatherFlash(2,t,false);
+    assert.ok(flash>=0&&flash<=1);
+    if(flash>0)lit++;
+    p=Math.max(p,flash);
+    assert.equal(stageWeatherFlash(2,t,true),0);
+    assert.equal(stageWeatherFlash(0,t,false),0);
+  }
+  assert.equal(p,1);assert.ok(lit>0&&lit<28);
 });

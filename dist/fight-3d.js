@@ -1,15 +1,10 @@
 import * as THREE from './vendor/three.module.js';
 import {pose3D} from './fight-pose3d.js';
 import {createFighterModel} from './fight-models3d.js';
-import {createStage3D} from './fight-stage3d.js';
+import {createStage3D,STAGE_LIGHT_RIGS,stageWeatherFlash} from './fight-stage3d.js';
+import {steppedPivot,plantDuringPivot,reconcileContact,sidestepDepth} from './contact-kinematics.js';
 
 const W=1280,H=720,Z=2000,RENDER_WIDTH=1376,RENDER_HEIGHT=792;
-const LIGHTS=[
-  {sky:0xa9c8ed,bounce:0x665276,key:0xe5efff,rim:0xff62b3,fill:0x84a6fb,keyX:-495},
-  {sky:0xffedc9,bounce:0x995b43,key:0xffe1a6,rim:0xff996b,fill:0xd6c6fb,keyX:510},
-  {sky:0xafe1e9,bounce:0x466175,key:0xdef7ff,rim:0x61ffd7,fill:0x94acf6,keyX:-350}
-];
-
 export function useThreePreview(search=typeof location==='undefined'?'':location.search){
   return new URLSearchParams(search).get('render')!=='2d';
 }
@@ -41,24 +36,6 @@ export class FightRenderBudget{
   }
 }
 
-// For the short throw contact, both hands meet the opponent's torso before
-// the existing launch separates them. This touches draw poses only.
-export function pairThrowGrip(fighters,poses,contact){
-  if(contact?.kind!=='throw'||!contact.energy)return;
-  const i=contact.owner,k=contact.target;
-  const a=fighters[i],b=fighters[k],one=poses[i],two=poses[k];
-  if(!a||!b||!one||!two||a===b||Math.abs(a.x-b.x)>160||(b.y||0)>24)return;
-  const facing=a.facing<0?-1:1, dirB=b.facing<0?-1:1;
-  const origin=(b.x-a.x)*facing, elevation=(b.y||0)-(a.y||0);
-  const mix=Math.min(1,contact.energy*.82);
-  for(const [w,elbow,offset] of [[6,5,-12],[4,3,12]]){
-    const target=[origin+dirB*facing*two.j[1][0]+offset,two.j[1][1]+elevation+offset*.58,one.j[w][2]];
-    for(let d=0;d<2;d++){
-      const delta=Math.max(-34,Math.min(34,target[d]-one.j[w][d]))*mix;
-      one.j[w][d]+=delta;one.j[elbow][d]+=delta*.53;
-    }
-  }
-}
 export class Fight3D {
   constructor(plates=[]){
     this.plates=plates;
@@ -71,7 +48,7 @@ export class Fight3D {
     this.renderScale=tier.pixels;
     const canvas=document.createElement('canvas');
     const context=canvas.getContext('webgl2',{alpha:true,antialias:tier.aa,powerPreference:'low-power',premultipliedAlpha:true});
-    if(!context)throw new Error('WebGL2 is unavailable');
+    if(!context){const failure=new Error('WebGL2 is unavailable');failure.code='webgl2-unavailable';throw failure;}
     this.renderer=new THREE.WebGLRenderer({canvas,context});
     this.renderer.setSize(RENDER_WIDTH,RENDER_HEIGHT,false);
     this.renderer.setPixelRatio(tier.pixels);
@@ -107,9 +84,12 @@ export class Fight3D {
     this.fill=new THREE.DirectionalLight(0xffffff,.72);
     this.fill.position.set(W*.5,290,590);
     // One contact light shared by all hits; it never casts a shadow.
-    this.contactLight=new THREE.PointLight(0xffffff,0,385,2);
+    this.contactLight=new THREE.PointLight(0xffffff,0,226,2);
+    this.contactProject=new THREE.Vector3();
     this.scene.add(this.hemisphere,this.key,this.key.target,this.rim,this.fill,this.contactLight);
     this.models=[];
+    this.practicals=Array.from({length:this.quality==='high'?2:this.quality==='medium'?1:0},()=>new THREE.PointLight(0xffffff,0,820,2));
+    this.scene.add(...this.practicals);
   }
   setStage(index){
     const reduced=this.motionPreference?.matches??false;
@@ -117,11 +97,20 @@ export class Fight3D {
     this.environment?.dispose?.();
     this.environment=createStage3D(THREE,this.scene,index,{quality:this.quality,plate:this.plates[index],reduced});
     this.stageReduced=reduced;
-    const l=LIGHTS[index];
+    const l=STAGE_LIGHT_RIGS[index];
     this.hemisphere.color.setHex(l.sky);
     this.hemisphere.groundColor.setHex(l.bounce);
     this.key.color.setHex(l.key);
-    this.key.position.set(W*.5+l.keyX,640,640);
+    this.key.position.fromArray(l.source);
+    this.hemisphere.intensity=l.hemiPower;
+    this.key.intensity=l.keyPower;
+    this.rim.intensity=l.rimPower;this.rim.position.fromArray(l.rimSource);
+    this.fill.intensity=l.fillPower;
+    for(const [i,light] of this.practicals.entries()){
+      const source=l.practicals?.[i];
+      light.intensity=source?.power??0;
+      if(source){light.position.fromArray(source.pos);light.color.setHex(source.color);}
+    }
     this.rim.color.setHex(l.rim);
     this.fill.color.setHex(l.fill);
     this.stage=index;
@@ -132,27 +121,23 @@ export class Fight3D {
     if(old){this.scene.remove(old.root);old.dispose?.();}
     const model=createFighterModel(THREE,id,alt);
     model.id=id;model.alt=alt;
-    const materials=new Set();
-    model.root.traverse(object=>{
-      if(!object.isMesh)return;
-      object.castShadow=true;object.receiveShadow=true;
-      for(const mat of Array.isArray(object.material)?object.material:[object.material]){
-        if(mat?.emissive)materials.add(mat);
-      }
-    });
-    model.reactiveMaterials=[...materials].map(material=>({material,color:material.emissive.clone(),strength:material.emissiveIntensity}));
+    model.turn={};
+    model.root.traverse(node=>{if(node.isMesh){node.castShadow=true;node.receiveShadow=true;}});
     this.scene.add(model.root);
     this.models[slot]=model;
     return model;
   }
   async prewarm(p1,p2,index){
     if(this.failed||this.renderer.getContext().isContextLost())return;
-    this.setStage(LIGHTS[index]?index:0);
+    this.setStage(STAGE_LIGHT_RIGS[index]?index:0);
     this.fighter(0,p1,false);this.fighter(1,p2,p1===p2);
     await this.renderer.compileAsync(this.scene,this.camera);
   }
-  render(fighters,motions,index,time,ground=607,frame,hit=null){
-    if(this.failed||this.renderer.getContext().isContextLost())return null;
+  render(fighters,motions,index,time,ground=607,frame={x:0,y:0,scale:1},hit=null,presentation=[]){
+    this.lastContact=null;
+    if(this.failed)return null;
+    if(this.renderer.getContext().isContextLost()){this.reason='context-lost';return null;}
+    this.reason='';
     try {
       const p=cameraSpec(ground,RENDER_WIDTH,RENDER_HEIGHT,frame);
       this.camera.position.set(p.x,p.y,p.z);
@@ -162,37 +147,49 @@ export class Fight3D {
         this.renderer.setPixelRatio(density);this.renderScale=density;
       }
       const reduced=this.motionPreference?.matches??false;
-      this.contactLight.intensity=hit&&!reduced?hit.energy*6800:0;
-      if(this.contactLight.intensity){
-        this.contactLight.position.set(hit.x,ground-hit.y,70);
-        this.contactLight.color.set(hit.color);
-      }
-      this.setStage(LIGHTS[index]?index:0);
+      this.setStage(STAGE_LIGHT_RIGS[index]?index:0);
       const t=Number.isFinite(time)?time:0;
+      const weather=stageWeatherFlash(this.stage,t,reduced),l=STAGE_LIGHT_RIGS[this.stage];
+      this.key.intensity=l.keyPower+weather*.52;
+      this.rim.intensity=l.rimPower+weather*.94;
       this.environment?.update?.(t,Math.round(t*60));
       const models=fighters.map((f,i)=>this.fighter(i,f.id,Boolean(f.alt)));
-      const poses=fighters.map((f,i)=>pose3D(f,motions[i],t,models[i].plants));
-      pairThrowGrip(fighters,poses,hit);
+      const poses=fighters.map((f,i)=>pose3D(f,motions[i],t,models[i].plants,presentation[i]));
+      const yaws=fighters.map((f,i)=>steppedPivot(models[i].turn,f,Math.round(t*60),reduced));
+      for(let i=0;i<fighters.length;i++)plantDuringPivot(models[i].turn,fighters[i],poses[i],yaws[i]);
+      const visual=reconcileContact(fighters,poses,yaws,hit);
+      this.contactLight.intensity=hit&&!reduced?hit.energy*(hit.kind==='block'?1150:2800):0;
+      if(this.contactLight.intensity){
+        this.contactLight.position.set(visual?.x??hit.x,visual?.height??ground-hit.y,(visual?.z??26)+24);
+        this.contactLight.color.set(hit.color);
+      }
+      if(visual){
+        this.camera.updateMatrixWorld();
+        const q=this.contactProject.set(visual.x,visual.height,visual.z).project(this.camera);
+        this.lastContact={x:(W*.5+q.x*RENDER_WIDTH*.5-frame.x)/frame.scale,
+          y:(H*.5-q.y*RENDER_HEIGHT*.5-frame.y)/frame.scale,strike:visual.strike};
+      }
       for(let i=0;i<fighters.length;i++){
         const f=fighters[i],model=models[i],pose=poses[i];
         const scale=Number.isFinite(pose.scale)?pose.scale:1;
-        model.root.position.set(f.x,f.y||0,i===0?-2:2);
-        model.root.scale.set((f.facing<0?-1:1)*scale,scale,scale);
+        const slip=sidestepDepth(f,fighters[1-i],reduced);
+        model.root.position.set(f.x,f.y||0,(i===0?-2:2)+slip);
+        model.root.rotation.y=yaws[i];
+        model.root.scale.setScalar(scale);
         model.update(pose,t,f);
-        const pulse=!reduced&&hit?.target===i?hit.energy:0;
-        if(pulse||model.lastPulse){
-          for(const {material,color,strength} of model.reactiveMaterials){
-            if(pulse){material.emissive.set(hit.color);material.emissiveIntensity=Math.max(strength*.08,pulse*.3);}
-            else {material.emissive.copy(color);material.emissiveIntensity=strength;}
-          }
-          model.lastPulse=pulse;
+        // Contact props are geometry, not Canvas decals; transform sole offsets
+        // through the real pivot so reflections don't jump to the wrong side.
+        if(this.environment?.contact){
+          const turn=Math.cos(yaws[i]);
+          const s=Math.sin(yaws[i]),j=pose.j.slice();
+          for(const a of [8,10]){const [x,y,z]=j[a];j[a]=[(turn*x+s*z)*(f.facing||1),y,-s*x+turn*z+slip];}
+          this.environment.contact(i,f,{...pose,j});
         }
-        this.environment?.contact?.(i,f,pose);
       }
       this.renderer.render(this.scene,this.camera);
       return this.canvas;
     } catch(error) {
-      this.failed=true;
+      this.failed=true;this.reason='render-error';
       console.warn('Rift Rush 3D preview unavailable:',error);
       return null;
     }

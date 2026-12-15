@@ -46,6 +46,104 @@ export function drawDepthPlates(c,image,plates,lens){
     c.drawImage(canvas,layer.x,layer.y+top*HEIGHT,WIDTH,(1-top)*HEIGHT);
   });
 }
+// The original illustrations include a foreground railing and painted floor.
+// WebGL supplies both with real depth; replaying the illustration below that
+// line would paint another rail behind it that visibly slips as the camera pans.
+const BACKDROP=[
+  {cut:.573,src:[.535,.573],fade:.016,tone:'65,43,87'},
+  {cut:.589,src:[.525,.589],fade:.022,tone:'69,47,60'},
+  {cut:.647,src:[.624,.646],fade:.014,tone:'19,45,55'},
+];
+function valleyBackdrop(image,w,h,y){
+  const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
+  const c=canvas.getContext('2d'), iw=image.naturalWidth, ih=image.naturalHeight;
+  const ground=c.createLinearGradient(0,y-h*.12,0,y+h*.22);
+  ground.addColorStop(0,'#645464');ground.addColorStop(.52,'#514052');ground.addColorStop(1,'#362b3d');
+  c.fillStyle=ground;c.fillRect(0,0,w,h);
+  // Fog drifts from under the existing trees into the valley. Clouds are
+  // layered elliptical gradients rather than mirrored tree/rock pixels.
+  const tones=['125,105,123','113,93,119','151,114,126','91,76,106'];
+  for(let k=0;k<34;k++){
+    const u=((k*149+7)%479)/479, v=((k*211+19)%443)/443;
+    const x=u*w,yc=y+h*(-.055+.26*v);
+    c.save();c.translate(x,yc);c.scale(w*(.068+.176*v),h*(.018+.037*u));
+    const puff=c.createRadialGradient(0,0,0,0,0,1);
+    const col=tones[k%tones.length];
+    puff.addColorStop(0,`rgba(${col},.32)`);puff.addColorStop(.58,`rgba(${col},.13)`);puff.addColorStop(1,`rgba(${col},0)`);
+    c.fillStyle=puff;c.fillRect(-1,-1,2,2);c.restore();
+  }
+  const sky=document.createElement('canvas');sky.width=w;sky.height=y;
+  const sc=sky.getContext('2d');
+  sc.drawImage(image,0,0,iw,ih*.589,0,0,w,y);
+  sc.globalCompositeOperation='destination-in';
+  // Vary the feather across the valley so it does not look like a
+  // full-width cut line. The mask reaches zero before the painted railing.
+  const mask=document.createElement('canvas');mask.width=w;mask.height=y;
+  const mc=mask.getContext('2d'), feather=Math.ceil(h*.078);
+  mc.fillStyle='#fff';mc.fillRect(0,0,w,y-feather+1);
+  const tile=mc.createImageData(w,feather);
+  for(let x=0;x<w;x++){
+    const q=x/w, swell=.16*Math.sin(q*11.6)+.12*Math.sin(q*29.4+2)+.055*Math.sin(q*61.9+.8);
+    for(let r=0;r<feather;r++){
+      const t=clamp((r/feather+swell*.72)/.95,0,1);
+      const a=(1-t*t*(3-2*t))*clamp((feather-r)/8,0,1);
+      const i=(r*w+x)*4;
+      tile.data[i]=tile.data[i+1]=tile.data[i+2]=255;tile.data[i+3]=Math.round(a*255);
+    }
+  }
+  mc.putImageData(tile,0,y-feather);sc.drawImage(mask,0,0);c.drawImage(sky,0,0);
+  return canvas;
+}
+export function cutStageBackdrop(image,stage){
+  const w=Math.min(1200,image.naturalWidth),h=Math.round(w*image.naturalHeight/image.naturalWidth);
+  if(stage===1)return valleyBackdrop(image,w,h,Math.round(h*.589));
+  const canvas=document.createElement('canvas');
+  canvas.width=w;canvas.height=h;
+  const ctx=canvas.getContext('2d'), {cut,src,fade,tone}=BACKDROP[stage]||BACKDROP[0];
+  const ih=image.naturalHeight, iw=image.naturalWidth, y=Math.round(h*cut);
+  const top=Math.round(src[0]*ih), count=Math.round((src[1]-src[0])*ih);
+  // Eased extension in a narrow belt behind the real mid-ground. The
+  // projection never uses pixels from the old floor or railing here.
+  ctx.fillStyle=`rgb(${tone})`;ctx.fillRect(0,0,w,h);
+  // Keep window aspect ratios and break up the water pixels horizontally.
+  // A flipped strip joins the existing image at the cut instead of pulling
+  // the last few rows into tall, obvious drips behind the rail.
+  const skirt=Math.floor(h*(stage===2?.064:.081));
+  ctx.save();
+  ctx.translate(0,y+2+h*fade*.7);ctx.scale(1,-1);
+  ctx.drawImage(image,0,top,iw,count,0,-skirt,w,skirt);
+  ctx.restore();
+  const haze=ctx.createLinearGradient(0,y-h*fade,0,y+skirt*.95);
+  haze.addColorStop(0,`rgba(${tone},0)`);
+  haze.addColorStop(.47,`rgba(${tone},.58)`);
+  haze.addColorStop(1,`rgb(${tone})`);
+  ctx.fillStyle=haze;ctx.fillRect(0,y-h*fade,w,h-y+h*fade);
+  if(stage===2){
+    // Narrow patches of reflected dock light make this extension read as a
+    // stretch of harbor water, not a flat band of color under the boat.
+    const lights=[[.165,'#e3a269'],[.231,'#c57455'],[.387,'#986b62'],[.735,'#70c4b5'],[.881,'#7bb5ab']];
+    for(let i=0;i<52;i++){
+      const [x,tint]=lights[i%lights.length];
+      const z=(i*69%111)/111;
+      ctx.globalAlpha=.12*(1-z*.62);
+      const span=(2.9+z*6)*w/1024;
+      ctx.fillStyle=tint;ctx.fillRect(w*x+(i*47%13-6)*w/1024,y+z*skirt*1.37,span,.77);
+    }
+    ctx.globalAlpha=1;
+  }
+  const sky=document.createElement('canvas');sky.width=w;sky.height=y;
+  const sc=sky.getContext('2d');
+  sc.drawImage(image,0,0,iw,ih*cut,0,0,w,y);
+  sc.globalCompositeOperation='destination-in';
+  const veil=sc.createLinearGradient(0,y-h*fade,0,y);
+  veil.addColorStop(0,'#fff');veil.addColorStop(1,'#fff0');
+  sc.fillStyle=veil;sc.fillRect(0,0,w,y);
+  ctx.drawImage(sky,0,0);
+  return canvas;
+}
+export function drawStageBackdrop(c,plate,lens){
+  c.drawImage(plate,lens[0].x,lens[0].y,WIDTH,HEIGHT);
+}
 function light(c,x,y,r,color,a){
   c.globalAlpha=a;
   const g=c.createRadialGradient(x,y,0,x,y,r);
