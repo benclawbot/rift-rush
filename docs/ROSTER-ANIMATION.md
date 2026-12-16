@@ -11,13 +11,72 @@ reaction clips. The clip selection is indexed by the existing action clock
 separate and unchanged. Hit effects use an authored contact marker when
 present, and use the combat event’s position as a fallback.
 
-Browser loading is scoped to the selected matchup. The original
-Vesper showcase’s pose keys, duration and foot/strike markers are retained
-for the overlapping actions. Those poses now use the same offline art pass as
-her other actions. The old test URLs
-open the normal match experience.
+The loader fetches WebP sheets only for the selected matchup. The
+illustrated character-picker portraits are separate from these sheets.
 
-## Rebuild the art offline
+## Kai and Vesper: painted match sprites
+
+Kai's sleeveless vest has an open neckline, no scarf or floating cloth.
+Vesper wears a cropped berry jacket and violet hand wraps. Both fighters
+use their new artwork in movement, defense, attacks, reactions, throws,
+victory and the fallback still. Frame counts include all authored timings,
+not necessarily unique images: the exporter can reuse the same cell.
+
+| Fighter | Attack moves | Clips including range variants and non-attacks | Frame entries |
+| --- | ---: | ---: | ---: |
+| Kai | 11 | 33 | 406 |
+| Vesper | 11 | 26 | 362 |
+
+### Rebuild these two packs
+
+`scripts/roster-bake/match-plates.png` is original generated character
+art, not gameplay captured from another game. The offline painter uses the
+illustrated details in this plate and `paint-keys.json.gz` (pose coordinates,
+including the seated head profile) to draw whole match frames. Scarf
+geometry is not part of the painter. The resulting WebP files and their
+JSON books are the only runtime assets. Existing game logic supplies move
+timings and the previously authored positions remain in the frame books.
+
+From a checkout containing the current fighter books, use Node.js 24:
+
+```sh
+npm install --no-save --package-lock=false @napi-rs/canvas@0.1.100 sharp@0.35.6
+export RIFT_OUT="$(mktemp -d)"
+node scripts/roster-bake/paint.cjs
+diff -qr dist/assets/roster-baked/kai "$RIFT_OUT/kai"
+diff -qr dist/assets/roster-baked/vesper "$RIFT_OUT/vesper"
+```
+
+Append `kai` or `vesper` to the paint command to export just that
+fighter. Use a fresh output folder. After changing the artwork, inspect
+the results and replace that actor's directory as a unit; the named pages
+can change between exports. WebP compression may differ across platforms.
+
+Only to change poses, regenerate the frozen keys with
+`RIFT_ROOT=/path/to/authoring-checkout/dist node scripts/roster-bake/paint-poses.cjs`
+using the archived source described below. This is separate from repainting
+and requires rechecking the authored anchors against the new poses.
+
+### Verify a rebuild
+
+Run `node --test test/roster-redesign.mjs test/roster-assets.mjs` to
+check the art handoff. The v17 baseline hashes cover the animation clocks,
+stride, sole and contact markers; they intentionally exclude artwork, page
+order, packing and pixel scale. Do not update them merely to accept a
+repaint. `node scripts/fidelity-check.mjs` is a separate 2,400-tick combat
+replay.
+
+Inspect real match frames too: compare the first walk step against idle,
+guard against close kick, and Vesper's punch tick 16 against Kai's hurt
+tick 12. Check both facings, knockdown and recovery, ankle and neck
+connections, and that the silhouettes read at phone size. Matching
+markers alone cannot establish that a painted glove or boot looks right.
+
+## Onyx and Rei, and archived pose sources for Kai and Vesper
+
+The commands below recreate the earlier 3D-based pose pipeline, not the
+new Kai and Vesper painted art. Do not deploy its Kai or Vesper pages
+directly. Onyx and Rei still use this exporter.
 
 The archived authoring build is the Git revision
 `9f344449561bc25b593bedbeafe13300722f351c`. Use a separate checkout for its
@@ -40,7 +99,7 @@ RIFT_SCALE=.8 RIFT_POSE_MODULE=scripts/roster-bake/rei.mjs node scripts/roster-b
 RIFT_SCALE=1 RIFT_POSE_MODULE=scripts/roster-bake/vesper-offline.mjs node scripts/roster-bake/bake.cjs vesper
 ```
 
-Copy each fighter's manifest, fallback image and manifest-listed WebP sheets
+For Onyx and Rei, copy each fighter's manifest, fallback image and manifest-listed WebP sheets
 to `dist/assets/roster-baked/<fighter>/`. Remove retired atlas pages not in the new manifest.
 `npm test` verifies all attack contact frames and roster asset bounds.
 
@@ -48,10 +107,9 @@ to `dist/assets/roster-baked/<fighter>/`. Remove retired atlas pages not in the 
 
 `scripts/roster-bake/direction.mjs` runs only inside the offline exporter.
 It keys arms from the shoulders, solves planted knees, flexes the upper
-leather of each boot toward the shin while preserving its sole, and adds
-collar-anchored waves to the hanging cloth. Rebuild these two fighters with
-the same Kai and Rei commands above. The exporter packs identical cells only
-once and stores each clip's own contact and foot markers.
+leather of each boot toward the shin while preserving its sole, and animates
+the cloth in these archived poses. The exporter packs identical cells
+only once and stores each clip’s own contact and foot markers.
 
 The browser still draws one complete frame per fighter. At separations of
 122 units or less it uses short punch, kick and heavy clips, through 156
@@ -72,9 +130,6 @@ unchanged visor design. Vesper’s two neck surfaces taper together and her
 head, hair and jewelry move as one, including when she falls. Her six master
 clips are regenerated from keys, not spliced in from older sheets.
 
-All sprites are oversampled at 2× offline, then packed at their normal
-per-character scale. No rig, authoring model or additional renderer is loaded
-by the player. Check the Vesper punch against Kai through recovery, especially
-punch tick 16 against hurt tick 12. Also inspect the Onyx kick and Rei sweep
-side-on, and compare guard to idle. Run `node --test test/roster-profile.mjs`
-for attachment and pose-marker checks.
+This original exporter oversamples its renders at 2× offline. Inspect
+the Onyx kick and Rei sweep side-on. Run `node --test test/roster-profile.mjs`
+for the original attachment and pose-marker checks.
