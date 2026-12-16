@@ -1,4 +1,4 @@
-# Rift Rush
+# [![Rift Rush](docs/rift-rush.webp)](https://rift-rush.benclawbot.chatgpt.site/)
 
 **[Play in your browser](https://rift-rush.benclawbot.chatgpt.site/)** · [Watch the four supers](https://rift-rush.benclawbot.chatgpt.site/signature-gallery.html) · [Compare hits and blocks](https://rift-rush.benclawbot.chatgpt.site/vesper-lab.html)
 
