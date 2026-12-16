@@ -75,3 +75,49 @@ export class StageGrounding{
     c.restore();
   }
 }
+
+// Sprite projection at the fight plane. Share the live frame texture, UV
+// mirror and pivot: no duplicate atlas upload or mirrored scene traversal.
+export function makeFloorCast(T,wet){
+  const sweep={value:new T.Vector2()};
+  const tint={value:new T.Color()};
+  const mat=new T.SpriteMaterial({transparent:true,depthWrite:false,depthTest:false,
+    side:T.DoubleSide,toneMapped:false,fog:false});
+  mat.forceSinglePass=true;
+  mat.customProgramCacheKey=()=>wet?'wet-print-1':'cast-print-1';
+  mat.onBeforeCompile=shader=>{
+    shader.uniforms.castSweep=sweep;
+    shader.uniforms.castTint=tint;
+    shader.vertexShader='uniform vec2 castSweep;\nvarying float rise;\n'+shader.vertexShader
+      .replace('vec2 rotatedPosition;',[
+        'rise=alignedPosition.y;',
+        'alignedPosition.x+=rise*castSweep.x;',
+        'alignedPosition.y=-rise*castSweep.y;',
+        'vec2 rotatedPosition;'
+      ].join('\n'));
+    shader.fragmentShader='uniform vec3 castTint;\nvarying float rise;\n'+shader.fragmentShader
+      .replace('#include <map_fragment>',[
+        '#include <map_fragment>',
+        'if(rise<0.0)discard;',
+        'diffuseColor.a*=1.0-smoothstep(32.0,360.0,rise);',
+        wet?'diffuseColor.rgb=mix(diffuseColor.rgb,castTint,0.28);':'diffuseColor.rgb=castTint;',
+        wet?'diffuseColor.a*=0.76+0.24*sin(rise*0.44+sin(rise*0.17));':'',
+      ].join('\n'));
+  };
+  const root=new T.Sprite(mat);
+  root.renderOrder=wet?-3:-2;
+  root.name=wet?'Broken reflection':'Directional silhouette';
+  root.frustumCulled=false;root.visible=false;
+  return {root,dispose:()=>mat.dispose(),update(sprite,stage,f,p,density){
+    root.visible=!!sprite.visible&&!!sprite.material.map&&density>=(wet?.76:.68)&&(!wet||!!p.wet);
+    if(!root.visible)return;
+    const ink=LIGHTS[stage]??LIGHTS[0];
+    if(!mat.map)mat.needsUpdate=true;
+    mat.map=sprite.material.map;
+    mat.opacity=wet?p.reflectionOpacity:p.opacity;
+    tint.value.set(wet?ink.sheen:ink.cast);
+    root.center.copy(sprite.center);root.scale.copy(sprite.scale);
+    sweep.value.set(wet?0:p.shear,wet?p.wet:p.fall);
+    root.position.set(f.x+(wet?0:p.shift),-1-(wet?p.reflectionDepth:p.drop),sprite.position.z);
+  }};
+}

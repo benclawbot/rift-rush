@@ -206,6 +206,8 @@ test('fighter picker follows selection with only the illustrated face atlas',{
           assert.equal(await hero.locator('svg').getAttribute('viewBox'),(id%2)+' '+(id>>1)+' 1 1');
           assert.equal(await hero.locator('image').getAttribute('href'),'assets/portraits.webp');
           assert.equal(await hero.locator('canvas').count(),0);
+          const portrait=await hero.locator('svg').boundingBox(),panel=await hero.boundingBox();
+          assert.ok(Math.abs(portrait.width-panel.width)<=3,'face fills the panel, without a blank side strip');
         }
         await photo(page,'vesper-illustrated-'+name);
         await page.getByRole('button',{name:'Start Arcade'}).waitFor({state:'visible'});

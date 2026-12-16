@@ -3,6 +3,7 @@ import {MAX_IMPACT_PARTICLES,MAX_IMPACT_SHOTS,impactProfile,impactParticle,drawI
 import {drawVesperFinisher} from './vesper-impact-art.js';
 import {cutStage, cutStageBackdrop, drawStageBackdrop, depthForFrame, drawDepthPlates, drawStageLights} from './stage-depth.js';
 import {StageGrounding} from './stage-grounding.js';
+import {LitFrame,drawContactReturn,stageInk} from './fighter-light.js';
 import {SignatureTimeline,drawSignatureFx,drawSignatureProjectile,isSignatureHit,drawSignatureContactCore} from './signature-fx.js';
 import {RiftStormVolume,drawStormSample,preloadStorm} from './rift-storm-volume.js';
 import {drawStormFloorBounce,stormLightEnergy} from './rift-storm-light.js';
@@ -58,6 +59,12 @@ export function fightFrame(a,b){
 // Match framing is independent of rig and simulation scale. Reserve headroom for
 // raised hands, tall hair and simultaneous jumps, and reserve a body-width on
 // either side so the zoom does not squeeze someone against the screen edge.
+function keepInFrame(x,left,right,scale){
+  // Reserve room for the backswing and trailing leg before the move starts.
+  // Base the inset on separation, not the current animation cell.
+  const margin=Math.min(106+290*smooth((790-(right-left))/490),(1280-(right-left)*scale)/2);
+  return Math.max(margin-left*scale,Math.min(1280-margin-right*scale,x));
+}
 export function fightFrame3D(a,b){
   const left=Math.min(a.x,b.x), right=Math.max(a.x,b.x);
   const separation=right-left, midpoint=(left+right)*.5;
@@ -67,7 +74,7 @@ export function fightFrame3D(a,b){
   const floor=632+16*near;
   const scale=Math.min(1.16+.15*near,1068/Math.max(1,separation),(floor-116)/airborne);
   const center=1280*smooth((midpoint-175)/930);
-  const x=Math.max(106-left*scale,Math.min(1174-right*scale,center*(1-scale)));
+  const x=keepInFrame(center*(1-scale),left,right,scale);
   return {scale,x,y:floor-ground*scale};
 }
 
@@ -83,7 +90,7 @@ export function presentationFrame(frame,fighters,state,reduced=false){
   const scale=Math.min(frame.scale*(1+.055*intro+.065*ending),1068/Math.max(1,sep),(floor-116)/apex);
   const anchor=ending&&state.winner<2?fighters[state.winner].x:(a.x+b.x)*.5;
   const ideal=frame.x+(frame.scale-scale)*anchor+ending*Math.max(-43,Math.min(43,(640-anchor)*.17));
-  return {scale,x:Math.max(106-Math.min(a.x,b.x)*scale,Math.min(1174-Math.max(a.x,b.x)*scale,ideal)),y:floor-ground*scale};
+  return {scale,x:keepInFrame(ideal,Math.min(a.x,b.x),Math.max(a.x,b.x),scale),y:floor-ground*scale};
 }
 
 export function settleMatchFrame(prior,target,tick,fighters,reduced){
@@ -94,7 +101,7 @@ export function settleMatchFrame(prior,target,tick,fighters,reduced){
   const floor=target.y+target.scale*ground;
   const left=Math.min(...fighters.map(f=>f.x)),right=Math.max(...fighters.map(f=>f.x));
   const x=prior.x+(target.x-prior.x)*(1-.62**dt)+(target.scale-scale)*(left+right)*.5;
-  return {x:Math.max(106-left*scale,Math.min(1174-right*scale,x)),y:floor-ground*scale,scale,tick};
+  return {x:keepInFrame(x,left,right,scale),y:floor-ground*scale,scale,tick};
 }
 
 export function openingCue(mode,frame){
@@ -136,6 +143,7 @@ export class Arena {
     this.canvas=canvas;this.c=canvas.getContext('2d',{alpha:false});
     this.bg=[0,1,2].map(i=>img('arena'+i));this.portraits=img('portraits');
     this.grounding=new StageGrounding();
+    this.lit=[new LitFrame(),new LitFrame()];
     this.reduce=typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)'):null;
     this.weather=Array.from({length:152},()=>[Math.random()*1360,Math.random()*760,Math.random(),Math.random()]);
     this.three=null;
@@ -294,7 +302,9 @@ export class Arena {
     const motions=fighters.map((f,i)=>rosterFrame(f,t/60,fighters[1-i],{
       portraits:this.portraits,reduced,contact:this.reactions[i]}));
     const packsReady=motions.every(m=>m.rect&&!['still','portrait'].includes(m.clip));
-    this.canvas.dataset.fighterArt=packsReady?'baked':matchFrameStatus(fighters.map(f=>f.id)).done?'still':'loading';
+    const status=this.canvas.dataset;
+    const art=packsReady?'baked':matchFrameStatus(fighters.map(f=>f.id)).done?'still':'loading';
+    if(status.fighterArt!==art)status.fighterArt=art;
     const fxBudget={quality:this.three?.quality??'low',reduced};
     if(fighters.some(f=>f.id===0)&&!reduced)void preloadStorm();
     const rear=fighters.map(f=>this.storm.rear(f,t,ground,fxBudget));
@@ -309,8 +319,9 @@ export class Arena {
         layer=this.three.render(fighters,motions,this.stage,t/60,ground,frame,hit,rear.some(Boolean)?rear:[]);
         const anchor=this.three.lastContact;
         if(layer&&burst&&anchor&&!burst.anchored)this.anchorImpact(burst,anchor);
-        this.canvas.dataset.renderer=layer?'webgl3d':'canvas-fallback';
-        this.canvas.dataset.rendererReason=layer?'':(this.three.reason||'render-error');
+        const mode=layer?'webgl3d':'canvas-fallback',reason=layer?'':(this.three.reason||'render-error');
+        if(status.renderer!==mode)status.renderer=mode;
+        if(status.rendererReason!==reason)status.rendererReason=reason;
       }catch{
         this.three.dispose?.();this.three=null;
         this.canvas.dataset.renderer='canvas-fallback';
@@ -340,6 +351,13 @@ export class Arena {
     }
     c.fillStyle=gradient(c,0,20,0,610,'#09061735','#08061768');c.fillRect(-25,-25,1330,780);
     c.fillStyle=gradient(c,0,550,0,723,'#04041100','#050311a8');c.fillRect(-20,550,1320,196);
+    // Soften busy rows of windows and railings behind the fighters. Leave
+    // the skyline, floor artwork, foreground sprites and HUD untouched.
+    const veil=c.createLinearGradient(0,102,0,566);
+    const ink=stageInk[this.stage].shade;
+    veil.addColorStop(0,ink+'00');veil.addColorStop(.46,ink+'72');
+    veil.addColorStop(.77,ink+'90');veil.addColorStop(1,ink+'00');
+    c.fillStyle=veil;c.fillRect(-25,102,1330,464);
     if(!reduced)this.atmosphere(c,depth);
     c.translate(frame.x,frame.y);c.scale(frame.scale,frame.scale);
     const raster=fighters.map(f=>!reduced&&this.storm.use(f,t,fxBudget));
@@ -349,6 +367,7 @@ export class Arena {
       const w=this.three.paddedWidth,h=this.three.paddedHeight;
       c.drawImage(layer,((1280-w)/2-frame.x)/frame.scale,((720-h)/2-frame.y)/frame.scale,w/frame.scale,h/frame.scale);
     }
+    if(burst?.anchored&&hit){hit.x=burst.x;hit.y=burst.y;}
     if(!rendered3D){
       for(let i=0;i<fighters.length;i++)this.grounding.draw(c,this.stage,fighters[i],motions[i],ground,t,reduced);
       fighters.forEach((f,i)=>contactShadow(c,f,motions[i]));
@@ -372,10 +391,12 @@ export class Arena {
         const lift=stormEnergy?stormEnergy*Math.max(0,1-Math.hypot(f.x-hit.x,ground-(f.y||0)-165-hit.y)/250)**2:0;
         if(grade||lift)c.filter='brightness('+((grade?.brightness??1)+.22*lift).toFixed(3)+
           ') saturate('+((grade?.saturation??1)+.35*lift).toFixed(3)+')';
-        drawRosterFrame(c,motions[i],f.alt);
+        if(this.graphicsProfile==='low'||!this.lit[i].draw(c,motions[i],f,this.stage,hit,reduced))
+          drawRosterFrame(c,motions[i],f.alt);
         c.restore();
       }
     }
+    drawContactReturn(c,burst,this.stage,ground,reduced);
     // The same camera-space passes are used in WebGL and Canvas: charge touches
     // the caster, projectile travels in the world, and release persists in place.
     for(let i=0;i<fighters.length;i++){
@@ -454,6 +475,15 @@ export class Arena {
       if(!reduced&&p.age<p.life){
         const a=p.age/p.life;c.save();c.translate(p.x,p.y);
         const land=p.contact==='land', kick=p.contact==='dash'?-p.direction:0;
+        if(stageInk[this.stage].wet){
+          c.strokeStyle=stageInk[this.stage].sky;
+          for(let j=0;j<3;j++){
+            const u=Math.max(0,a-.1*j),r=(land?78:46)*Math.sqrt(u);
+            if(!r)continue;
+            c.lineWidth=j?1:1.8;c.globalAlpha=(1-u)**2*(land?.62:.35);
+            c.beginPath();c.ellipse(kick*u*38,5,r,r*.143,0,.17+j,4.7+j);c.stroke();
+          }
+        }
         c.globalAlpha=(1-a)**2*(land?.36:.24);
         for(let j=0;j<5;j++){
           const f=(j-2)/2, dx=f*(15+a*(land?45:30))+kick*a*32;

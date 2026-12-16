@@ -811,7 +811,7 @@ export class AudioEngine {
     opts ??= {};
     if (!this.context || this.muted || this.effectsVolume <= 0 || this.hidden()) return;
     if (this.context.state !== "running") {
-      if (this.resumePending) this.pendingEffect = { name, opts, requested: Date.now() };
+      if (this.resumePending && name !== "step") this.pendingEffect = { name, opts, requested: Date.now() };
       return;
     }
     const now = this.context.currentTime + 0.005;
@@ -826,6 +826,20 @@ export class AudioEngine {
     if (has(SIGNATURES, name)) {
       const speaking = this.announce(name, opts?.round, now);
       this.signature(name, now, speaking ? strength * 0.39 : strength, pan);
+    } else if (name === "step") {
+      // Account for the shortest stride and simulation catch-up. Don't queue
+      // footsteps on resume, interrupt the music, or evict important cues.
+      const slot = opts.slot === 1 ? 1 : 0;
+      this.lastPlant ??= [-Infinity, -Infinity];
+      if (now >= this.lastPlant[slot] && now - this.lastPlant[slot] < 0.115) return;
+      this.lastPlant[slot] = now;
+      const surface = LAND[this.scene] || LAND.arena1;
+      this.tone(this.effectsBus, now, surface.tail * 0.58, {
+        frequency: surface.thud * 1.24, to: 69, gain: 0.047, type: "sine", pan,
+      });
+      this.noise(this.effectsBus, now + 0.003, surface.tail * 0.45, {
+        frequency: surface.grit, to: surface.grit * 0.62, gain: 0.043, filter: "bandpass", q: 0.63, pan,
+      });
     } else if (name === "land") {
       this.landing(now, strength, pan, opts);
     } else if (has(IMPACTS, name) || name === "counter" || name === "super-hit" ||

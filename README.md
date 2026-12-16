@@ -84,6 +84,8 @@ The camera moves in the 3D scene itself while keeping effects anchored to combat
 - All models, stages, effects and costumes are original. No reference game footage, characters, branding or code ship with the build.
 
 #### Fight presentation
+[Read the fidelity audit and replay instructions](docs/fidelity-audit.md) for corner framing, motion, stage lighting, contact feedback, audio, and quality settings.
+
 [Signature move reel](https://rift-rush.benclawbot.chatgpt.site/signature-gallery.html): replay all four supers with the actual game renderer, at full or half speed.
 
 Fighter frames are selected deterministically from the combat clock and reverse with the simulator’s facing rules. Opening and knockout cues stay clear of the fight, and the camera makes room for high attacks and landings. In **Options**, the graphics status distinguishes WebGL 3D from Canvas compatibility mode and shows why a fallback happened when known. Browser hardware support still controls which mode is available.
@@ -92,4 +94,4 @@ Fighter frames are selected deterministically from the combat clock and reverse 
 
 - On a phone, tap the sound control if audio is interrupted or the browser requires another gesture. **Enable sound** is a retry; **Mute** is a separate choice. Backgrounding the page should not restart your preference or silently unmute it.
 - Pick **Beginner** on the Arcade setup for slower, signposted attacks and time to reply. **Easy** keeps the more forgiving timing with a larger move set; **Normal** and **Hard** retain their existing behavior.
-- **Options → Graphics quality** switches between Auto, Performance, Detail, and Canvas 2D. Detail requires WebGL 2 and can cost battery or frame rate. If the graphics status says Canvas compatibility, the same matches are playable, but the rendered fighters and scenery are 2D.
+- **Options → Graphics quality** switches between Auto, Performance, Balanced, Detail, and Canvas 2D. Detail requires WebGL 2 and can cost battery or frame rate. If the graphics status says Canvas compatibility, the same matches are playable, but the rendered fighters and scenery are 2D.

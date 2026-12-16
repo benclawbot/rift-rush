@@ -1,5 +1,6 @@
 import * as THREE from './vendor/three.module.js';
 import {makeRosterSprite,contactFeet} from './roster-frames.js';
+import {groundProjection,makeFloorCast} from './stage-grounding.js';
 import {bakedImpactAnchor} from './impact-fx.js';
 import {stormLightEnergy,stormScreenLight} from './rift-storm-light.js';
 import {makeStormRearSprite} from './rift-storm-volume.js';
@@ -57,7 +58,7 @@ export class Fight3D {
     this.renderer.outputColorSpace=THREE.SRGBColorSpace;
     this.renderer.toneMapping=THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure=1.16;
-    this.renderer.shadowMap.enabled=true;
+    this.renderer.shadowMap.enabled=false;
     this.renderer.shadowMap.type=THREE.PCFShadowMap;
     this.canvas=this.renderer.domElement;
     this.canvas.dataset.renderer='three';
@@ -67,7 +68,7 @@ export class Fight3D {
     this.camera=new THREE.PerspectiveCamera(22,RENDER_WIDTH/RENDER_HEIGHT,8,5200);
     this.hemisphere=new THREE.HemisphereLight(0xffffff,0x685977,1.7);
     this.key=new THREE.DirectionalLight(0xffffff,3.0);
-    this.key.castShadow=true;
+    this.key.castShadow=false;
     this.key.shadow.mapSize.set(tier.shadow,tier.shadow);
     this.key.shadow.camera.left=-1040;
     this.key.shadow.camera.right=1040;
@@ -89,6 +90,9 @@ export class Fight3D {
     this.contactProject=new THREE.Vector3();
     this.scene.add(this.hemisphere,this.key,this.key.target,this.rim,this.fill,this.contactLight);
     this.models=[];
+    this.casts=Array.from({length:2},()=>this.quality==='low'?[]:
+      [makeFloorCast(THREE,false),makeFloorCast(THREE,true)]);
+    for(const slots of this.casts)for(const cast of slots)this.scene.add(cast.root);
     this.stormRear=[];
     this.practicals=Array.from({length:this.quality==='high'?2:this.quality==='medium'?1:0},()=>new THREE.PointLight(0xffffff,0,820,2));
     if(this.practicals.length)this.scene.add(...this.practicals);
@@ -98,6 +102,11 @@ export class Fight3D {
     if(index===this.stage&&this.stageReduced===reduced)return;
     this.environment?.dispose?.();
     this.environment=createStage3D(THREE,this.scene,index,{quality:this.quality,plate:this.plates[index],reduced});
+    // Baked actors and instanced contacts are not PCF casters. Skip the
+    // otherwise empty shadow-map pass unless a room adds a real caster.
+    let casts=false;
+    this.environment.root.traverse(node=>{if(node.castShadow&&node.isMesh)casts=true;});
+    this.renderer.shadowMap.enabled=this.key.castShadow=casts;
     this.stageReduced=reduced;
     const l=STAGE_LIGHT_RIGS[index];
     this.hemisphere.color.setHex(l.sky);
@@ -164,11 +173,10 @@ export class Fight3D {
       if(this.contactLight.intensity){
         this.contactLight.position.set(visual?.x??hit.x,visual?.height??ground-hit.y,(visual?.z??26)+24);
         this.contactLight.color.set(storm?'#ffad63':hit.color);
-        if(storm){
-          this.camera.updateMatrixWorld();
-          const q=this.contactProject.copy(this.contactLight.position).project(this.camera);
-          bounce=stormScreenLight(this.canvas.width,this.canvas.height,q.x,q.y,frame.scale,storm);
-        }
+        this.camera.updateMatrixWorld();
+        const q=this.contactProject.copy(this.contactLight.position).project(this.camera);
+        bounce=stormScreenLight(this.canvas.width,this.canvas.height,q.x,q.y,frame.scale,storm||hit.energy);
+        if(!storm)bounce[2]*=.64;
       }
       if(visual){
         this.camera.updateMatrixWorld();
@@ -180,7 +188,12 @@ export class Fight3D {
         const f=fighters[i],model=models[i],sample=motions[i];
         model.root.position.set(f.x,f.y||0,i===0?-2:2);
         model.update(sample,f);
-        model.setStormLight(...bounce);
+        model.setStormLight(...bounce,storm?null:this.contactLight.color);
+        model.relight(this.stage,weather,this.renderScale);
+        if(this.casts[i].length){
+          const projection=groundProjection(this.stage,f.x,f.y||0);
+          for(const cast of this.casts[i])cast.update(model.root,this.stage,f,projection,this.renderScale);
+        }
         this.environment?.contact?.(i,f,contactFeet(sample));
       }
       const rearCount=reduced?0:Math.min(2,rear.length);
@@ -203,6 +216,7 @@ export class Fight3D {
     this.environment?.dispose?.();
     for(const model of this.models){this.scene.remove(model.root);model.dispose?.();}
     this.models.length=0;
+    for(const slots of this.casts)for(const cast of slots){this.scene.remove(cast.root);cast.dispose();}
     for(const model of this.stormRear){this.scene.remove(model.root);model.dispose();}
     this.stormRear.length=0;
     this.key.shadow.dispose();

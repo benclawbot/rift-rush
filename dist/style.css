@@ -335,7 +335,7 @@ h3{font-size:clamp(1.3rem,3.4vh,2.4rem)}
   background:linear-gradient(140deg,#211321,#0e101a 70%);
 }
 .select-spotlight .spotlight-art {
-  position:relative;aspect-ratio:1;max-height:min(46vh,400px);
+  position:relative;width:100%;aspect-ratio:1;max-height:min(46vh,400px);
   background:none center/cover no-repeat;overflow:hidden;
 }
 .select-spotlight.fighter .spotlight-art {

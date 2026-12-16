@@ -30,5 +30,9 @@ test('renderer status distinguishes active, ready, explicit 2D and lost context'
   assert.equal(rendererLabel('canvas-fallback','selected').detail,'Requested 2D mode.');
   assert.match(rendererLabel('canvas-fallback','context-lost').detail,/interrupted/);
   assert.match(spotlight('stage'),/Stage artwork/);
-  assert.match(spotlight('fighter'),/Roster art/);
+  const portrait=spotlight('fighter');
+  assert.match(portrait,/data-illustrated-portrait/);
+  assert.match(portrait,/<image href="assets\/portraits\.webp"/);
+  assert.match(portrait,/Portrait/);
+  assert.doesNotMatch(portrait,/<canvas|Roster art/);
 });

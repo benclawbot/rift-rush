@@ -59,6 +59,18 @@ function paintedBlow(c,shot,f,tilt){
   const n=counter?12:heavy?10:6, cooler=shot.path==='kick'||shot.path==='sweep';
   c.rotate(tilt);
   const plume=1-(1-u)*(1-u);
+  // The first fixed frame is often held during hitstop. Read as a distinct
+  // fragmented strike even before the advected paint fans out.
+  if(u<.42){
+    c.globalAlpha=base*(1-u/.42);
+    for(let i=0;i<7;i++){
+      const a=(i-3)*.41+(jitter(shot.seed,i)-.5)*.24;
+      const length=r*(1.45+jitter(shot.seed,i+34)*1.55)*(1-.8*u);
+      c.fillStyle=color;streak(c,a,r*.12,length,2.8);
+      c.fillStyle=core;streak(c,a,0,length*.86,1.25);
+    }
+    c.globalAlpha=base;
+  }
   if(u>.06){
     c.globalAlpha=base*(.22+.24*Math.sin(Math.PI*u));
     const drift=r*(.32+plume*.46);
@@ -203,7 +215,7 @@ export function bakedImpactAnchor(shot,fighters,motions,ground){
   if(!shot||shot.projectile!=null&&shot.projectile!==false||
     !['hit','block','throw'].includes(shot.contact||shot.kind)||shot.age>5)return null;
   const a=fighters[shot.owner],b=fighters[shot.target],cell=motions[shot.owner];
-  if(!a||!b||!cell?.baked||a.action?.name!==shot.move)return null;
+  if(!a||!b||!cell?.baked||(a.action??a.finishPose)?.name!==shot.move)return null;
   const legacyKick=['closeKick','kick'].includes(cell.clip)&&['kick','sweep','afterimage','neonCyclone'].includes(shot.move);
   const legacyPunch=cell.clip==='punch'&&['punch','heavy','airPunch','airHeavy'].includes(shot.move);
   const [x0,y0]=cell.rect?.contact??((legacyKick||legacyPunch)?cell.rect?.tip:null)??[];

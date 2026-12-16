@@ -152,3 +152,24 @@ test('ambient bed is one stage-owned voice group and stops on exit', t => {
   assert.equal(mixer.ambience,null);
   assert.equal(nodes.filter(n=>n.kind==='buffer').length,2);
 });
+
+test('footfalls use the floor material, independent cadence caps, and never replay on resume',t=>{
+  const {mixer,voices,automation}=mixed(t);
+  const textures=new Set();
+  for(const scene of ['arena0','arena1','arena2']){
+    mixer.scene=scene;
+    mixer.context.currentTime+=.2;
+    voices.length=0;
+    mixer.sfx('step',{slot:0,pan:-.76});
+    mixer.sfx('step',{slot:0,pan:-.76});
+    mixer.sfx('step',{slot:1,pan:.4});
+    assert.deepEqual(voices.map(v=>v.kind),['tone','noise','tone','noise']);
+    assert.deepEqual(voices.map(v=>v.pan),[-.76,-.76,.4,.4]);
+    textures.add(voices[1].frequency);
+  }
+  assert.equal(textures.size,3);
+  assert.equal(automation.length,0);
+  mixer.resumePending=true;mixer.context.state='suspended';
+  mixer.sfx('heavy');mixer.sfx('step');
+  assert.equal(mixer.pendingEffect.name,'heavy');
+});

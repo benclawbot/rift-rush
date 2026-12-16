@@ -192,6 +192,7 @@ function createFighter(id, index, mirror) {
     lastInput: {}, command: null, jumpBuffer: -Infinity, dashBuffer: null,
     leftTap: -Infinity, rightTap: -Infinity, comboUntil: 0, healAt: 0,
     juggle: 0, airUsed: false, poseFrames: 0, throwGrace: 0,
+    walkDistance: 0, walkDelta: 0, finishPose: null,
   };
 }
 
@@ -232,9 +233,18 @@ export class Combat {
       return;
     }
     this.frame += 1;
+    const x0=this.fighters[0].x, x1=this.fighters[1].x;
     this.tickFighter(this.fighters[0], this.fighters[1], frameInputs[0], 0);
     this.tickFighter(this.fighters[1], this.fighters[0], frameInputs[1], 1);
     this.resolveSpacing();
+    // Presentation odometer: use post-spacing travel, never requested speed,
+    // collision pushback or time spent pressing against a wall.
+    for(let i=0;i<2;i++){
+      const f=this.fighters[i], travel=f.x-(i?x1:x0);
+      const walking=f.pose==='walk' && f.grounded;
+      f.walkDelta=walking && travel*f.vx>0 ? travel : 0;
+      f.walkDistance=walking ? f.walkDistance+Math.abs(f.walkDelta) : 0;
+    }
     this.tickProjectiles();
     this.resolveStrikes();
 
@@ -406,7 +416,7 @@ export class Combat {
       fighter.reaction.remaining = Math.max(fighter.reaction.remaining, 18);
       fighter.reaction.duration = Math.max(fighter.reaction.duration, fighter.reaction.remaining);
     }
-    this.emit('land', owner, fighter.x, 0);
+    this.emit('land', owner, fighter.x, 0, {knockdown:fighter.reaction?.pose==='down'});
   }
 
   setPose(fighter, pose, progress) {
@@ -640,6 +650,12 @@ export class Combat {
     const target = winner === 2 ? null : this.fighters[1 - winner];
     const timeOut = this.remaining === 0 && this.fighters.every((fighter) => fighter.hp > 0);
     this.projectiles = [];
+    // Keep only a renderer reference during the final freeze. The simulation
+    // still clears all live moves, so there are no extra hits or cancels.
+    if (!timeOut && target && this.hitstop > 0) {
+      const victor = this.fighters[winner];
+      victor.finishPose = victor.action;
+    }
     for (const fighter of this.fighters) {
       fighter.action = null;
       fighter.dash = null;
@@ -657,6 +673,7 @@ export class Combat {
     }
     this.endFrames += 1;
     for (const [owner, fighter] of this.fighters.entries()) {
+      fighter.finishPose = null;
       fighter.poseFrames += 1;
       if (!fighter.grounded) {
         fighter.x = clamp(fighter.x + fighter.slide, LEFT, RIGHT);

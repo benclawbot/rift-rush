@@ -47,7 +47,7 @@ export class SignatureTimeline{
     this.cues.length=j;
   }
   observe(slot,f,cell,tick,ground,{quality='medium',reduced=false}={},raster=false){
-    const a=f?.action;
+    const a=f?.action??f?.finishPose;
     if(!isSignature(a)||!PALETTES[f.id]){
       this.action[slot]=null;this.frame[slot]=-1;return;
     }
@@ -63,7 +63,9 @@ export class SignatureTimeline{
       const gap=a.frame-frame, life=reduced?9:(COST[quality]??COST.medium)+(powerful?4:0);
       if(gap>=life)continue;
       const [lx,ly]=mark(f.id,cell);
-      const dir=(a.facing??f.facing)<0?-1:1;
+      // Phase moves turn after crossing. The authored contact mark is local to
+      // the displayed pose, not the side from which Rei started the move.
+      const dir=(a.move.phase?f.facing:a.facing??f.facing)<0?-1:1;
       const launchMark=Number.isFinite(launch);
       // Start on the committed boot/hand if the asset supplies its mark.
       // At a cast launch, the curtain is placed between the caster and

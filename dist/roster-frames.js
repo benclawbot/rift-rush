@@ -1,6 +1,7 @@
 // Browser runtime: selects, mirrors and draws WHOLE frame images; no rigs
 // or interpolation of body parts. The renderer does not advance the fight.
 import {roster} from './catalog.js';
+import {stageInk} from './fighter-light.js';
 const slugs=['kai','vesper','onyx','rei'],states=new Map(),stills=new Map();
 const sources=new WeakMap();
 const pack=(id)=>new URL('./assets/roster-baked/'+slugs[id]+'/fighter.json',import.meta.url);
@@ -112,7 +113,8 @@ function nearest(ticks,t){
 const closeKicks=new WeakMap();
 export function rosterFrameIndex(f,time,pack,rival,{reduced=false,contact=null}={}){
   const {clips,ticks,stride=60,idleFps=14}=pack;
-  const a=f.action,pose=f.pose??'idle',age=f.poseFrames??0;
+  const a=f.action??f.finishPose,age=f.poseFrames??0;
+  const pose=f.pose==='walk' && f.walkDelta===0?'idle':f.pose??'idle';
   const choose=(clip,t,exact=false)=>{
     const marks=ticks?.[clip];
     const count=clips[clip].length;
@@ -136,9 +138,9 @@ export function rosterFrameIndex(f,time,pack,rival,{reduced=false,contact=null}=
     return choose('throwTaken',tick,true);
   }
   if(pose==='walk'&&clips.walk){
-    const reverse=f.vx*f.facing<0;
+    const reverse=(f.walkDelta??f.vx)*f.facing<0;
     const clip=reverse&&clips.walkBack?'walkBack':'walk';
-    const phase=age*Math.abs(f.vx||0)/Math.max(1,stride);
+    const phase=(f.walkDistance??age*Math.abs(f.vx||0))/Math.max(1,stride);
     const count=clips[clip].length,step=wrap(Math.floor(phase*count),count);
     return choose(clip,reverse&&clip==='walk'?count-1-step:step);
   }
@@ -153,6 +155,23 @@ export function rosterFrameIndex(f,time,pack,rival,{reduced=false,contact=null}=
     return normalized(pose,t);
   }
   return choose('idle',reduced?0:wrap(Math.floor(time*idleFps),clips.idle.length));
+}
+// Read the authored ankle markers crossed on a single simulation tick. A fast
+// walk can skip a cell; sampling only the visible index would miss that foot.
+export function footPlant(f,book=states.get(f.id)?.data){
+  if(f.pose!=='walk'||!f.grounded||!f.walkDelta||!(book?.stride>0))return null;
+  const cells=f.walkDelta*f.facing<0?book.clips.walkBack:book.clips.walk;
+  if(!cells?.length)return null;
+  const k=cells.length/book.stride;
+  const first=Math.floor((f.walkDistance-Math.abs(f.walkDelta))*k);
+  const end=Math.floor(f.walkDistance*k);
+  for(let i=Math.max(first+1,end-cells.length+1);i<=end;i++){
+    const old=cells[wrap(i-1,cells.length)].feet,now=cells[wrap(i,cells.length)].feet;
+    for(let foot=0;foot<2;foot++){
+      if(old?.[foot]?.[1]>1&&now?.[foot]?.[1]<=1)return f.x+f.facing*now[foot][0];
+    }
+  }
+  return null;
 }
 export function rosterFrame(f,time,rival,options={}){
   const state=states.get(f.id);
@@ -193,10 +212,17 @@ export function contactFeet(sample){
 export function makeRosterSprite(T,id,alt=false){
   const material=new T.SpriteMaterial({transparent:true,alphaTest:.025,depthWrite:false,toneMapped:false,fog:false});
   const storm={value:new T.Vector4(0,0,1,0)};
-  material.customProgramCacheKey=()=>alt?'rift-storm-alt-v1':'rift-storm-base-v1';
+  const light={
+    riftSky:{value:new T.Color()},riftRim:{value:new T.Color()},riftBounce:{value:new T.Color()},
+    riftCrop:{value:new T.Vector4()},riftDelta:{value:new T.Vector2()},
+    riftPower:{value:0},riftFlash:{value:new T.Color(.79,.31,.078)},
+  };
+  material.customProgramCacheKey=()=>alt?'rift-studio-alt-v2':'rift-studio-base-v2';
   material.onBeforeCompile=shader=>{
     shader.uniforms.riftStormBounce=storm;
-    shader.fragmentShader='uniform vec4 riftStormBounce;\n'+shader.fragmentShader;
+    Object.assign(shader.uniforms,light);
+    shader.fragmentShader='uniform vec4 riftStormBounce,riftCrop;\n'+
+      'uniform vec3 riftSky,riftRim,riftBounce,riftFlash;\nuniform vec2 riftDelta;\nuniform float riftPower;\n'+shader.fragmentShader;
     shader.fragmentShader=shader.fragmentShader.replace('#include <map_fragment>',
       `#include <map_fragment>
         ${alt?`
@@ -205,6 +231,18 @@ export function makeRosterSprite(T,id,alt=false){
           float skin = smoothstep(.008,.045,base.g-base.b)*smoothstep(.03,.28,base.r);
           diffuseColor.rgb = mix(base, base.gbr, cloth*(1.0-skin*.88));
         `:''}
+        #ifdef USE_MAP
+          float heightFraction=clamp((vMapUv.y-riftCrop.y)/max(0.0001,riftCrop.w-riftCrop.y),0.0,1.0);
+          vec3 pigmentBase=diffuseColor.rgb;
+          vec3 fill=mix(riftBounce,riftSky,heightFraction);
+          diffuseColor.rgb=pigmentBase*(0.90+0.13*fill)+fill*0.022*pow(abs(2.0*heightFraction-1.0),2.0);
+          if (riftPower>0.0 && diffuseColor.a>0.025) {
+            // Clamp in atlas space so adjacent cells never light this one.
+            vec2 uvEdge=clamp(vMapUv+riftDelta,riftCrop.xy,riftCrop.zw);
+            float border=1.0-texture2D(map,uvEdge).a;
+            diffuseColor.rgb+=riftRim*border*riftPower*(0.55+heightFraction*0.45);
+          }
+        #endif
         if (riftStormBounce.w > 0.0001) {
           vec2 fromFire = (gl_FragCoord.xy - riftStormBounce.xy) / riftStormBounce.z;
           fromFire.y *= .77;
@@ -212,14 +250,24 @@ export function makeRosterSprite(T,id,alt=false){
           float power = exposed * exposed * riftStormBounce.w;
           vec3 pigment = diffuseColor.rgb;
           float reflectance = 0.58 + 0.42 * dot(pigment, vec3(0.30, 0.59, 0.11));
-          vec3 warm = vec3(0.79, 0.31, 0.078) * reflectance;
+          vec3 warm = riftFlash * reflectance;
           diffuseColor.rgb = pigment + (1.0-pigment) * warm * power;
         }`);
   };
   const root=new T.Sprite(material),maps=new Map();
   root.name=(roster[id]?.name??'Fighter')+' / baked frames';root.visible=false;root.frustumCulled=false;
   return {root,isBaked:true,id,alt,
-    setStormLight(x,y,radius,power){storm.value.set(x,y,radius,power);},
+    setStormLight(x,y,radius,power,color){
+      storm.value.set(x,y,radius,power);
+      if(color)light.riftFlash.value.copy(color);
+      else light.riftFlash.value.setRGB(.79,.31,.078);
+    },
+    relight(stage,weather,density){
+      const ink=stageInk[stage]??stageInk[0];
+      light.riftSky.value.set(ink.sky);light.riftRim.value.set(ink.rim);
+      light.riftBounce.value.set(ink.bounce);
+      light.riftPower.value=density<.68?0:.31+weather*.18;
+    },
     update(sample,f){
       const {rect,image,scale}=sample;
       root.visible=!!rect;if(!rect)return;
@@ -241,6 +289,9 @@ export function makeRosterSprite(T,id,alt=false){
       const {x,y,w,h,px,py}=rect,left=f.facing<0;
       map.repeat.set((left?-w:w)/image.naturalWidth,h/image.naturalHeight);
       map.offset.set((x+(left?w:0))/image.naturalWidth,1-(y+h)/image.naturalHeight);
+      const u=1/image.naturalWidth,v=1/image.naturalHeight;
+      light.riftCrop.value.set((x+.5)*u,1-(y+h-.5)*v,(x+w-.5)*u,1-(y+.5)*v);
+      light.riftDelta.value.set((left?-1:1)*2.7*scale*u,2.7*scale*v);
       root.center.set(left?1-px/w:px/w,1-py/h);
       root.scale.set(w/scale,h/scale,1);
       root.userData.clip=sample.clip;root.userData.frame=sample.index;

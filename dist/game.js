@@ -3,7 +3,7 @@ import {Input} from './input.js';
 import {AudioEngine,combatCue} from './audio.js';
 import {Combat} from './combat.js';
 import {Arena} from './arena.js';
-import {matchFrameStatus} from './roster-frames.js';
+import {matchFrameStatus,footPlant} from './roster-frames.js';
 import {TrainingLab,TrainingCombat} from './training.js';
 import {MatchUI,MenuPreview,rendererLabel,spotlight} from './game-ui.js';
 
@@ -19,8 +19,8 @@ practiceStyle.textContent=`
 #utility [data-do="stop-practice"]{width:auto;min-height:44px;padding:0 .9em;font-weight:700}
 `;
 document.head.append(practiceStyle);
-const graphicsModes=['auto','low','high','canvas'];
-const graphicsNames=['Auto','Performance','Detail','Canvas 2D'];
+const graphicsModes=['auto','low','medium','high','canvas'];
+const graphicsNames=['Auto','Performance','Balanced','Detail','Canvas 2D'];
 const defaults={difficulty:3,graphics:'auto',music:5,effects:8,shake:!matchMedia('(prefers-reduced-motion: reduce)').matches,muted:false,swap:false};
 let prefs={...defaults};
 try {prefs={...prefs,...JSON.parse(localStorage.getItem('rift-options'))}}catch{}
@@ -244,7 +244,7 @@ function options(at=0){
     ['Music',adjust('music',level),prefs.music*10+'%'],
     ['Sound effects',adjust('effects',level),prefs.effects*10+'%'],
     ['Screen shake',adjust('shake',v=>!v),prefs.shake?'On':'Off'],
-    ['Graphics quality',d=>{selectGraphics(graphicsModes[((graphicsModes.indexOf(activeGraphics)<0?(d===1?-1:0):graphicsModes.indexOf(activeGraphics))+d+4)%4]);options(cursor)},graphicsNames[graphicsModes.indexOf(activeGraphics)]??'Balanced'],
+    ['Graphics quality',d=>{selectGraphics(graphicsModes[((graphicsModes.indexOf(activeGraphics)<0?(d===1?-1:0):graphicsModes.indexOf(activeGraphics))+d+graphicsModes.length)%graphicsModes.length]);options(cursor)},graphicsNames[graphicsModes.indexOf(activeGraphics)]??'Balanced'],
     ['First stick in versus',adjust('swap',v=>!v),prefs.swap?'Player 2':'Player 1'],
     ['Controls & moves',()=>openGuide() ],
     ['Main menu',home],
@@ -438,6 +438,7 @@ function step(){
   frame++;arena.tick();const inputs=input.sample(swap(),mode!=='versus');
   if(frame<0)return;
   if(frame===0)audio.sfx('fight');
+  const before=combat.frame;
   if(mode==='training'){
     const was=training.mode;
     combat.stepPractice(training,inputs[0]);
@@ -446,6 +447,12 @@ function step(){
       notice('Recording saved · eight seconds');
     }
   }else combat.step(inputs);
+  if(combat.frame!==before&&!combat.hitstop&&combat.winner===null){
+    for(const [slot,f] of combat.fighters.entries()){
+      const x=footPlant(f);
+      if(x!==null)audio.sfx('step',{slot,pan:Math.max(-.85,Math.min(.85,x/640-1))});
+    }
+  }
   if(combat.winner!==null){
     if(++finish===1 && combat.winner!==2)wins[combat.winner]++;
     if(finish>152){
