@@ -12,8 +12,9 @@ separate and unchanged. Hit effects use an authored contact marker when
 present, and use the combat event’s position as a fallback.
 
 Browser loading is scoped to the selected matchup. The original
-Vesper showcase’s authored frames were kept for the overlapping actions
-and resampled for a consistent roster texture budget. The old test URLs
+Vesper showcase’s pose keys, duration and foot/strike markers are retained
+for the overlapping actions. Those poses now use the same offline art pass as
+her other actions. The old test URLs
 open the normal match experience.
 
 ## Rebuild the art offline
@@ -36,13 +37,11 @@ export RIFT_OUT=/tmp/rift-roster
 RIFT_SCALE=.9 RIFT_POSE_MODULE=scripts/roster-bake/kai-onyx.mjs node scripts/roster-bake/bake.cjs kai
 RIFT_SCALE=1 RIFT_POSE_MODULE=scripts/roster-bake/kai-onyx.mjs node scripts/roster-bake/bake.cjs onyx
 RIFT_SCALE=.8 RIFT_POSE_MODULE=scripts/roster-bake/rei.mjs node scripts/roster-bake/bake.cjs rei
-node scripts/roster-bake/preserve.cjs "$RIFT_ROOT/assets/vesper-baked" /tmp/vesper-preserved
-RIFT_PRESERVE=/tmp/vesper-preserved RIFT_NEUTRAL_MODULE=scripts/roster-bake/vesper-approved-keys.mjs \
-  RIFT_POSE_MODULE=scripts/roster-bake/vesper-offline.mjs node scripts/roster-bake/bake.cjs vesper
+RIFT_SCALE=1 RIFT_POSE_MODULE=scripts/roster-bake/vesper-offline.mjs node scripts/roster-bake/bake.cjs vesper
 ```
 
 Copy each fighter's manifest, fallback image and manifest-listed WebP sheets
-to `dist/assets/roster-baked/<fighter>/`. The resampler accepts the historical 1.5× web atlas or its 2× offline source.
+to `dist/assets/roster-baked/<fighter>/`. Remove retired atlas pages not in the new manifest.
 `npm test` verifies all attack contact frames and roster asset bounds.
 
 ## Kai and Rei: stance and anatomical pass
@@ -62,3 +61,20 @@ below 152 units; all walking clips share the same travel clock. There are
 no extra input commands, timings, hitboxes, or damage changes. Run
 `node --test test/stance-anatomy.mjs` to check the saved books, transition
 poses and the selection boundaries.
+
+## Head and collar profiles
+
+The offline profile pass seats each skull at a fixed distance in the chest’s
+local frame. Strike recoil still rotates the head, but no longer stretches
+the throat. Kai’s crest is shorter, his jaw sits ahead of the neck, and
+Onyx’s beard has more clearance at the chest harness. Rei’s hood tapers around the
+unchanged visor design. Vesper’s two neck surfaces taper together and her
+head, hair and jewelry move as one, including when she falls. Her six master
+clips are regenerated from keys, not spliced in from older sheets.
+
+All sprites are oversampled at 2× offline, then packed at their normal
+per-character scale. No rig, authoring model or additional renderer is loaded
+by the player. Check the Vesper punch against Kai through recovery, especially
+punch tick 16 against hurt tick 12. Also inspect the Onyx kick and Rei sweep
+side-on, and compare guard to idle. Run `node --test test/roster-profile.mjs`
+for attachment and pose-marker checks.

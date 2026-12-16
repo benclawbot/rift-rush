@@ -5,44 +5,47 @@ const root=path.resolve(process.env.RIFT_ROOT||'dist'),out=path.resolve(process.
 const executablePath=process.env.CHROMIUM||chromium.executablePath();
 const args=['--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'];
 const source='http://localhost:49479';
-const names=['kai','vesper','onyx','rei'],filter=process.env.RIFT_CLIPS?.split(',')||[];
+const names=['kai','vesper','onyx','rei'],filter=process.env.RIFT_CLIPS?.split(',').filter(Boolean)||[];
 const only=process.argv.slice(2).filter(s=>names.includes(s)),probe=process.argv.includes('--probes');
 const stride=[96,60,172,96],idleFps=[14,14,12,15];
-const preserve=process.env.RIFT_PRESERVE;
+
 async function bake(browser,id){
- const name=names[id],seed=id===1&&preserve;
- const scale=seed?JSON.parse(fs.readFileSync(path.join(seed,'vesper.json'),'utf8')).scale:(Number(process.env.RIFT_SCALE)||1), W=Math.round(690*scale),H=Math.round(650*scale),pivotX=Math.round(360*scale),pivotY=Math.round(500*scale);
+ const name=names[id];
+ const scale=Number(process.env.RIFT_SCALE)||1,W=Math.round(690*scale),H=Math.round(650*scale),pivotX=Math.round(360*scale),pivotY=Math.round(500*scale);
  const folder=path.join(out,name);fs.mkdirSync(folder,{recursive:true});
- const result=seed?JSON.parse(fs.readFileSync(path.join(seed,'vesper.json'),'utf8')):
-   {scale,atlases:[],clips:{}};
- if(seed)for(const a of [...result.atlases,'fallback.webp'])fs.copyFileSync(path.join(seed,a),path.join(folder,a));
- result.id=id;result.slug=name;result.stride=stride[id];result.idleFps=idleFps[id];result.ticks??={};
+ const result={scale,atlases:[],clips:{},ticks:{}};
+ result.id=id;result.slug=name;result.stride=stride[id];result.idleFps=idleFps[id];
  const page=await browser.newPage({viewport:{width:Math.ceil(W),height:Math.ceil(H)}});
  try{
  page.on('pageerror',e=>console.error('page error',e));
  await page.route(source+'/**',r=>{
    const {pathname:p}=new URL(r.request().url());
    if(p==='/')return r.fulfill({contentType:'text/html',body:'<!DOCTYPE html><body></body>'});
-   if(p==='/direction.mjs')return r.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(__dirname,'direction.mjs'),'utf8')});
-   if(p==='/offline-neutral.js')return r.fulfill({contentType:'text/javascript',body:process.env.RIFT_NEUTRAL_MODULE?fs.readFileSync(process.env.RIFT_NEUTRAL_MODULE,'utf8'):'export const sample=()=>null;'});
+   if(p==='/direction.mjs'||p==='/profile.mjs')return r.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(__dirname,p),'utf8')});
+   if(p==='/offline-neutral.js')return r.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(__dirname,'vesper-approved-keys.mjs'),'utf8')});
    if(p==='/offline-pose.js')return r.fulfill({contentType:'text/javascript',body:process.env.RIFT_POSE_MODULE?
      fs.readFileSync(process.env.RIFT_POSE_MODULE,'utf8'):'export const sampleRosterPose=(T,f,m,time,p)=>p;'});
    return r.fulfill({path:path.join(root,p)});
  });
  await page.goto(source+'/');
- const plans=await page.evaluate(async({id,scale,W,H,pivotX,pivotY,stride,idleFps,probe,filter,prior})=>{
+ const plans=await page.evaluate(async({id,scale,W,H,pivotX,pivotY,stride,idleFps,probe,filter})=>{
   const [T,{createFighterModel},{sampleMotion},{pose3D},rig,{sampleVesper},{getMoveData},{sampleRosterPose},{fighterSurfacesReady}]=await Promise.all([
     import('./vendor/three.module.js'),import('./fight-models3d.js'),import('./motion.js'),import('./fight-pose3d.js'),
     import('./vesper-rig3d.js'),import('./vesper-motion.js'),import('./combat.js'),import('./offline-pose.js'),import('./fight-surfaces3d.js'),
   ]);
   const art=await import('./direction.mjs');
+  const {seatHead,sculpt}=await import('./profile.mjs');
+  const {sample}=await import('./offline-neutral.js');
+  const approved=id===1?{idle:16,kick:25,closeKick:25,throwTaken:40,walk:16,punch:19}:{};
   if((id===0||id===3)&&stride!==art.stepLength)throw Error('Walk stride does not match authoring');
   let s=8223;Math.random=()=>((s=s*16807%2147483647)/2147483647);
   const scene=new T.Scene();
   if(id===1&&!await rig.preloadVesperV7())throw Error('Original Vesper model not found');
   const model=id===1?rig.makeVesperV7():createFighterModel(T,id);
   if(id!==1)await fighterSurfacesReady?.();
+  const finishProfile=sculpt(model.root,id);
   const renderer=new T.WebGLRenderer({alpha:true,preserveDrawingBuffer:true,antialias:true});
+  renderer.setPixelRatio(2);
   renderer.setSize(W,H,false);renderer.setClearColor(0x000000,0);
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=id===1?1.32:1.24;
@@ -70,8 +73,13 @@ async function bake(browser,id){
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),q=n=>Math.round(n*10)/10;
   const clipPlans={};
   if(id===2)states.kickGuard=9;
+  if(id===1)states.closeKick=approved.closeKick;
   for(const name of [...Object.keys(states),...actual,...Object.keys(variants)]){
-    if(prior.includes(name)||filter.length&&!filter.includes(name))continue;
+    if(filter.length&&!filter.includes(name))continue;
+    if(approved[name]){
+      clipPlans[name]=Array.from({length:approved[name]},(_,i)=>i).filter(i=>!probe||i%4===0||i===approved[name]-1);
+      continue;
+    }
     const base=variants[name]?.base??name;
     const move=getMoveData(id,base),isMove=actual.includes(base);
     if(isMove&&!move)throw Error('No actual move: '+name);
@@ -114,16 +122,22 @@ async function bake(browser,id){
        f.reaction={pose:'down',remaining:28-frame,duration:28};
        f.t=frame/28;
      }
+     const master=approved[type]?sample(type,frame):null;
      const m=sampleMotion(f,time),p0=id===1?sampleVesper(f,m,time):pose3D(f,m,time);
-     const p=sampleRosterPose(T,f,m,time,p0,model);
+     const p=master?.pose??sampleRosterPose(T,f,m,time,p0,model);
      art.direct(f,p,variant);
+     const profile=seatHead(p,f);
+     // The six master clips have pre-keyed soles (including the airborne
+     // throw). Supply floor clearance so the archived rig does not replant.
+     const renderState=master?{...f,y:H/scale}:f;
      const loopStart=frame===0||frame<(window.priorFrame??-1);
-     if(loopStart)model.update(p,time+.8,f);
+     if(loopStart)model.update(p,time+.8,renderState);
      window.priorFrame=frame;
-     model.update(p,time,f);
+     model.update(p,time,renderState);
      art.finish(T,model,p,f);
+     finishProfile(f,profile);
      renderer.render(scene,camera);
-     copy.clearRect(0,0,W,H);copy.drawImage(renderer.domElement,0,0);
+     copy.clearRect(0,0,W,H);copy.drawImage(renderer.domElement,0,0,W,H);
      const data=copy.getImageData(0,0,W,H).data;
      let l=W,t=H,r=0,b=0;
      for(let y=0,k=3;y<H;y++)for(let x=0;x<W;x++,k+=4){
@@ -131,10 +145,12 @@ async function bake(browser,id){
       if(x<l)l=x;if(y<t)t=y;if(x>=r)r=x+1;if(y>=b)b=y+1;
      }
      const floor=pivotY+Math.round(f.y*scale);
-     if(type==='throwTaken'||type==='down')b=Math.min(b,floor+1);
+     if(master&&type==='throwTaken'&&frame>=18)b=Math.min(b,pivotY+1);
+     if(!master&&(type==='throwTaken'||type==='down'))b=Math.min(b,floor+1);
      if(!l||!t||r===W||b===H||l===W)throw Error('Canvas crop/blank: '+[id,type,frame,l,t,r,b].join(','));
      const out=document.createElement('canvas'),w=out.width=r-l+6,h=out.height=b-t+6;
      out.getContext('2d').drawImage(ctx,-l+3,-t+3);
+     if(master)return {image:out.toDataURL('image/png').split(',')[1],w,h,px:pivotX-l+3,py:pivotY-t+3,feet:master.feet,tip:master.tip};
      const settle=id===1&&type==='down'?Math.max(0,Math.min(1,(frame-7)/3,(23-frame)/4))*(pivotY-b):0;
      const near=p.j[10],far=p.j[8];
      const feet=[near,far].map(([x,y,z])=>[q(x),q(y-17-settle/scale),q(z)]);
@@ -147,7 +163,7 @@ async function bake(browser,id){
      return {image:out.toDataURL('image/png').split(',')[1],w,h,px:pivotX-l+3,py:pivotY-t+3-settle,feet,tip:toe,...(contact&&{contact})};
   };
   return clipPlans;
- },{id,scale,W,H,pivotX,pivotY,probe,filter,prior:Object.keys(result.clips),stride:result.stride,idleFps:result.idleFps});
+ },{id,scale,W,H,pivotX,pivotY,probe,filter,stride:result.stride,idleFps:result.idleFps});
  const written=new Map();
  const cells=Object.entries(plans).flatMap(([clip,ticks])=>ticks.map(frame=>[clip,frame]));
  const max=1536;
@@ -197,7 +213,6 @@ async function bake(browser,id){
    if(boards.length)await sharp({create:{width:1440,height:Math.ceil(cells.length/6)*202,channels:3,background:'#474358'}}).composite(boards).png().toFile(path.join(folder,'proof.png'));
  }else{
    await saveSheet();
-   if(seed&&!result.fallback)result.fallback={src:'fallback.webp',scale:2,w:345,h:645,px:140,py:641};
    fs.writeFileSync(path.join(folder,'fighter.json'),JSON.stringify(result));
    console.log(name,'DONE',cells.length,Object.keys(result.clips).length,result.atlases.length,result.atlases.reduce((n,a)=>n+fs.statSync(path.join(folder,a)).size,0));
  }

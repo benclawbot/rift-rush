@@ -1,5 +1,5 @@
-// Supplemental Vesper pose revisions for pre-render only. The six approved
-// clips stay byte-for-byte identical in the generator. No runtime rig import.
+// Offline supplemental Vesper poses. The six master clips supply their own
+// authored pose and markers; all clips use one head/neck profile at bake time.
 import {sample as original} from './offline-neutral.js';
 const mix=(a,b,t)=>a+(b-a)*t;
 const cl=x=>Math.max(0,Math.min(1,x));
