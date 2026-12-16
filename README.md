@@ -1,18 +1,45 @@
 # Rift Rush
 
-**[Play Rift Rush](https://rift-rush.benclawbot.chatgpt.site/)**
+**[Play in your browser](https://rift-rush.benclawbot.chatgpt.site/)** · [Watch the four supers](https://rift-rush.benclawbot.chatgpt.site/signature-gallery.html) · [Compare hits and blocks](https://rift-rush.benclawbot.chatgpt.site/vesper-lab.html)
 
-[![Kai and Vesper face off on the Neon Heights rooftop](docs/neon-heights.webp)](https://rift-rush.benclawbot.chatgpt.site/)
+Rift Rush is a side-on arcade fighter for one or two players on the same device. Win two rounds to take the match. Play with touch controls, a keyboard, a gamepad or an arcade stick.
 
-An original 2D arcade fighter for one or two players on the same computer. Pick Kai, Vesper, Onyx, or Rei and win two rounds to take the match.
+[![Rei lands a heavy punch on Onyx. Cyan lightning branches out at the point of contact on the Neon Heights rooftop.](docs/neon-heights.webp)](https://rift-rush.benclawbot.chatgpt.site/)
 
-- **Arcade** pits you against the three other fighters across Neon Heights, Ember Shrine, and Storm Harbor. Set the CPU difficulty in Options.
-- **Versus** supports two gamepads, a keyboard and a joystick, or a shared keyboard with a number pad.
-- **Training** gives you unlimited super meter, recovering health, and a dummy that can stand still, guard, or fight back. Pause to change its behavior. Press R to reset the fighters.
+*Rei vs. Onyx at Neon Heights. All five screenshots come from in-game replays in Canvas 2D.*
 
-## Jump in
+## Pick a fighter
 
-Use the arrow keys or stick to move around the menus. Press Enter or the bottom face button to choose, and Esc or the right face button to go back. A click or keypress may be needed to enable browser audio.
+| Kai · Brawler | Vesper · Kickboxer |
+| --- | --- |
+| ![Kai's heavy punch bursts into orange flames against Vesper's jacket.](docs/kai-heavy.webp) | ![Vesper launches Kai into the air in a burst of pink ink.](docs/vesper-launcher.webp) |
+| Fire **Rift Burst** from the ground or in midair to catch a jump. With a full meter, **Rift Storm** leaves a plume of fire on impact. | Close the gap with **Afterimage**. Let the third kick land, then go straight into **Neon Cyclone**. |
+| **Onyx · Heavyweight** | **Rei · Shadow runner** |
+| ![Onyx plants one foot and lands a kick on Rei in a shower of gold sparks.](docs/onyx-kick.webp) | ![Rei dashes through Onyx with a bright blue trail during Phantom Rush.](docs/rei-phantom-rush.webp) |
+| Use **Fault Line** to power through a hit with an armored shoulder charge. If they guard, step in for a throw. **Fault Breaker** scatters rock and gold fragments. | **Mirage Step** slips through an incoming strike and launches the opponent. Branching lightning traces each strike in **Phantom Rush**. |
+
+All four fighters use painted, full-body animation frames for movement, defense, attacks, knockdowns and victory poses. Each has 11 attacks. Watch Onyx at close range: he tucks in his stance and uses a shorter punch without changing the timing of the strike.
+
+A clean hit shows the attacker's signature effect: fire, ink ribbons, shattered gold-edged stone or lightning. A block gets a separate guard flash. A miss can leave a trail, but it won't trigger a contact burst. Both replay links above offer half speed and run without sound.
+
+## Play a match
+
+- **Arcade:** Face the other three fighters across Neon Heights, Ember Shrine and Storm Harbor. Start with **Beginner** for attack warnings and longer openings, or choose **Easy**, **Normal** or **Hard**.
+- **Local versus:** Choose both fighters and the stage. Use two controllers, share a keyboard with a number pad, or pair a keyboard with a stick. For that last setup, set **Options → First stick in versus → Player 2**.
+- **Training:** Practice with full super meter and recovering health. Under **Pause → Training controls**, set the dummy to Stand, Guard or CPU. Turn on **Input & frame HUD** to see your timing. **Record dummy** lets you control the opponent for up to eight seconds. Use **Play recording** to loop the sequence and practice a response.
+
+### Try your first combo
+
+In Training, walk into punching range. Press **Punch → Kick → Heavy → Special → Super** as each hit lands. For Player 1, that's **J → K → L → U → Space**. Press **R** to reset positions.
+
+- **Dash:** Double-tap left or right.
+- **Sweep:** Crouch and kick against a standing guard. Crouch and hold Guard to block a sweep.
+- **Air juggle:** Crouch and press Heavy. Jump as the launcher connects, then kick in midair.
+- **Throw:** Get close to beat a guard. Throw at the same time as your opponent to break the grab.
+
+## Controls
+
+On a phone, steer with your left thumb and tap the labeled buttons with your right. In menus, use the arrows or stick to move. **Enter**, **Numpad Enter** or **Space** activates the focused button. On an unmapped standard controller, use the bottom face button to select and the right one to go back.
 
 | Action | Player 1 | Player 2 | Standard controller |
 | --- | --- | --- | --- |
@@ -27,71 +54,43 @@ Use the arrow keys or stick to move around the menus. Press Enter or the bottom 
 | Super | Space | Num 0 | RT |
 | Pause | Esc or P | Esc or P | Start |
 
-Press **C** for the move list, **M** for sound and **F** for fullscreen. In solo modes the arrow keys also control movement.
+In solo modes, the arrow keys also move Player 1. Press **C** for controls and combos, **M** to mute or unmute and **F** for fullscreen where supported.
 
-### Joystick setup
+### Set up an arcade stick
 
-Connect a USB arcade stick or gamepad and press a button while the game is focused. Use **Controls → Controller → Map controller** to assign buttons. After custom mapping, Punch selects and Kick goes back. If you skip Throw or Super on a small stick, hold Guard and press Punch or Special respectively. If you skip Pause, use Esc. Mappings are saved in this browser by controller model.
+Connect the stick and press a button while the game has focus. Open **Controls → Controller → Map controller**. After mapping, Punch selects and Kick goes back. If you skip Throw or Super, hold Guard and press Punch or Special, respectively. If you skip Pause, use Esc.
 
-In **Options → First stick in versus**, choose Player 2 to challenge a keyboard player with your stick. Browser Gamepad API support varies by device. Use the hosted HTTPS page or localhost.
+The browser saves layouts by controller model. If storage is unavailable, the game tells you the mapping is active only until reload. For gamepad support, use the hosted HTTPS page or localhost.
 
-## Practice a combo
+## Sound, motion and graphics
 
-Walk into punching range and tap **J → K → L → U → Space** in Training. Press each button as the previous strike connects. With Vesper, wait for the last kick before the super. The on-screen sequence lights up as you land each step.
-
-| Fighter | Special | Super |
-| --- | --- | --- |
-| Kai | Rift Burst, a ground or air projectile | Rift Storm |
-| Vesper | Afterimage, a rising three-kick string | Neon Cyclone |
-| Onyx | Fault Line, an armored shoulder charge | Fault Breaker |
-| Rei | Mirage Step, a phasing dash | Phantom Rush |
-
-Double-tap a direction to dash. Crouch and kick to sweep. Crouch and press Heavy to launch, then jump and kick for an air juggle. Throws beat guard at close range. Two simultaneous throws break the grab.
-
-## Art and soundtrack
-
-Kai, Vesper, Onyx, and Rei use pre-rendered, character-specific frame sequences. Each of the 44 selectable attacks has a dedicated clip timed to the existing combat state. No live fighter rig or skinning is needed on the player's device. The 3D arena, distance-sensitive camera, stage weather and local hit effects remain. Covers the same matches in Canvas compatibility mode.
-
-Confirmed hits carry the attacker's signature: Kai's flames, Vesper's ribbons, Onyx's gold-edged stone and Rei's cyan lightning. Blocks use a separate guard effect. The [impact replay](https://rift-rush.benclawbot.chatgpt.site/vesper-lab.html) has a hit-effects switch and half-speed playback. System reduced motion uses a small, stationary contact marker instead of flying particles or a flash.
-
-The stages have separate stereo battle tracks by MintoDog: **Hard Battle 2** at Neon Heights, **Heavy Battle 2** at Ember Shrine, and **Hard Battle 1** at Storm Harbor. The fight tracks are bundled locally and licensed CC0. Menu music, fight announcements, and impact sounds are unchanged.
+- **Audio:** Music starts at 50% on your first menu tap or keypress, unless you saved a mute or set music to 0%. Use **Play now** to start it manually or **Retry sound** after an interruption. Music and sound effects have separate volume controls.
+- **Motion:** Screen shake and controller rumble have separate switches in **Options**. You can keep rumble on a supported controller without shaking the picture. The system's reduced-motion setting replaces flying impact particles with a small contact marker.
+- **Graphics:** Under **Options → Graphics quality**, choose Auto, Performance, Balanced, Detail or Canvas 2D. WebGL 2 adds depth to the arenas. If it's unavailable, Canvas 2D keeps the same fighters and combat. To troubleshoot, append `?render=2d`, `?quality=low`, `?quality=medium` or `?quality=high` to the game URL.
 
 ## Run locally
 
-The game uses native ES modules, WebGL2 with Canvas 2D fallback, and Web Audio. All art, fonts, and sounds ship with the game. No build step or install is required.
+Serve the bundled game from the repository root. It uses native JavaScript modules and Web Audio, with no build step or package installation required to play.
 
 ```sh
 python3 -m http.server 3000 --directory dist
 ```
 
-Open [localhost on port 3000](http://localhost:3000/). Run `npm test` with a current Node.js version for the combat and controller tests.
+Open [localhost:3000](http://localhost:3000/). For development, use Node.js 24:
+
+```sh
+npm test
+node scripts/fidelity-check.mjs
+```
+
+The default tests cover combat, controls, audio, fighter frames and effects. Browser tests are opt-in: install Playwright and set `RIFT_BROWSER_EXECUTABLE` to the path of a Chromium executable before running `npm test`. The fidelity check prints a deterministic gameplay hash across 2,400 simulation ticks. It measures consistency, not visual quality.
+
+The browser loads animation sheets for the selected matchup. The combat clock chooses each frame, including pauses on impact, without a live skeleton. The four packs contain **1,625 timed frame entries** across **131 clips**, including range variants and reused drawings.
+
+[Animation pipeline](docs/ROSTER-ANIMATION.md) · [Signature effects](docs/SIGNATURE-EFFECTS.md) · [Fidelity audit and replay guide](docs/fidelity-audit.md)
 
 ## Credits
 
-[Audio sources, artists, and licenses](CREDITS.md) cover Aimee Smith’s announcer recordings and Independent.nu’s hit sounds. Barlow and Barlow Condensed by Jeremy Tribby are included under the [SIL Open Font License](dist/assets/barlow-LICENSE.txt). The game uses original illustrations generated for Rift Rush, with originally authored characters, pre-rendered fighter frames and animated effects.
+MintoDog's three CC0 arena themes are bundled with the game: **Hard Battle 2** at Neon Heights, **Heavy Battle 2** at Ember Shrine and **Hard Battle 1** at Storm Harbor. See [audio sources and licenses](CREDITS.md) for the tracks, Aimee Smith's announcer recordings and Independent.nu's impact sounds.
 
-### 3D match presentation
-
-Matches use pre-rendered fighters in dimensional arenas in front of painted backdrops. The camera moves closer during exchanges and widens for jumps and corner-to-corner spacing. Side-view movement, frame data and hitboxes are unchanged. Canvas is available automatically if WebGL2 is unavailable or by appending `?render=2d`. The Screen Shake setting and system reduced-motion preference govern the brief camera kick on heavy hits and supers.
-
-#### Match and production notes
-
-The camera moves in the 3D scene itself while keeping effects anchored to combat coordinates. Impact light, the defensive flash and camera weight are all presentation; they don't change collision. **Options → Screen shake** and the device's reduced-motion preference still apply.
-
-- Grounded normals have fighter-specific startup, reach and recovery. A normal can connect during its short active window, but it cannot hit twice. Confirmed hits, blocks and whiffs have separate cancel rules.
-- **Training → Pause → Training controls** has input history, a frame display and dummy recording/replay. While recording, the first controller drives the dummy. Recordings last up to eight seconds.
-- Automatic 3D settings give touch devices less GPU work. For troubleshooting add `?quality=low`, `?quality=medium` or `?quality=high`. Sustained slow frames reduce render resolution, not simulation rate. `?render=2d` bypasses WebGL entirely.
-- All models, stages, effects and costumes are original. No reference game footage, characters, branding or code ship with the build.
-
-#### Fight presentation
-[Read the fidelity audit and replay instructions](docs/fidelity-audit.md) for corner framing, motion, stage lighting, contact feedback, audio, and quality settings.
-
-[Signature move reel](https://rift-rush.benclawbot.chatgpt.site/signature-gallery.html): replay all four supers with the actual game renderer, at full or half speed.
-
-Fighter frames are selected deterministically from the combat clock and reverse with the simulator’s facing rules. Opening and knockout cues stay clear of the fight, and the camera makes room for high attacks and landings. In **Options**, the graphics status distinguishes WebGL 3D from Canvas compatibility mode and shows why a fallback happened when known. Browser hardware support still controls which mode is available.
-
-#### Sound and learning the game
-
-- Music is on at 50% by default. Your first menu tap or keypress starts it, or use **Play now**. If the browser interrupts sound, tap **Retry sound**. A saved mute or 0% music level stays off.
-- Pick **Beginner** on the Arcade setup for slower, signposted attacks and time to reply. **Easy** keeps the more forgiving timing with a larger move set; **Normal** and **Hard** retain their existing behavior.
-- **Options → Graphics quality** switches between Auto, Performance, Balanced, Detail, and Canvas 2D. Detail requires WebGL 2 and can cost battery or frame rate. If the graphics status says Canvas compatibility, the same matches are playable, but the rendered fighters and scenery are 2D.
+The original characters, illustrations, painted frames and effects were created for Rift Rush. The game includes Jeremy Tribby's Barlow and Barlow Condensed under the [SIL Open Font License](dist/assets/barlow-LICENSE.txt) and Three.js under the [MIT license](dist/vendor/THREE-LICENSE.txt).
