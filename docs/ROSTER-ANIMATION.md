@@ -44,3 +44,21 @@ RIFT_PRESERVE=/tmp/vesper-preserved RIFT_NEUTRAL_MODULE=scripts/roster-bake/vesp
 Copy each fighter's manifest, fallback image and manifest-listed WebP sheets
 to `dist/assets/roster-baked/<fighter>/`. The resampler accepts the historical 1.5× web atlas or its 2× offline source.
 `npm test` verifies all attack contact frames and roster asset bounds.
+
+## Kai and Rei: stance and anatomical pass
+
+`scripts/roster-bake/direction.mjs` runs only inside the offline exporter.
+It keys arms from the shoulders, solves planted knees, flexes the upper
+leather of each boot toward the shin while preserving its sole, and adds
+collar-anchored waves to the hanging cloth. Rebuild these two fighters with
+the same Kai and Rei commands above. The exporter packs identical cells only
+once and stores each clip's own contact and foot markers.
+
+The browser still draws one complete frame per fighter. At separations of
+122 units or less it uses short punch, kick and heavy clips, through 156
+units it selects medium reach, and above that it uses full travel. The
+selection holds through contact and recovery. A tighter step is available
+below 152 units; all walking clips share the same travel clock. There are
+no extra input commands, timings, hitboxes, or damage changes. Run
+`node --test test/stance-anatomy.mjs` to check the saved books, transition
+poses and the selection boundaries.

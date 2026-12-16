@@ -110,7 +110,7 @@ function nearest(ticks,t){
   while(a<b){const m=(a+b)>>1;if(ticks[m]<t)a=m+1;else b=m;}
   return a>0&&t-ticks[a-1]<ticks[a]-t?a-1:a;
 }
-const closeKicks=new WeakMap();
+const closeKicks=new WeakMap(),ranges=new WeakMap();
 export function rosterFrameIndex(f,time,pack,rival,{reduced=false,contact=null}={}){
   const {clips,ticks,stride=60,idleFps=14}=pack;
   const a=f.action??f.finishPose,age=f.poseFrames??0;
@@ -125,6 +125,19 @@ export function rosterFrameIndex(f,time,pack,rival,{reduced=false,contact=null}=
     const marks=ticks?.[clip],phase=unit(t);
     return marks?.length?choose(clip,marks[0]+phase*(marks.at(-1)-marks[0]),true):choose(clip,phase*(clips[clip].length-1));
   };
+  // Lock the reach artwork before contact. Separation grows on hit, but
+  // pushback must not swap art halfway through the same held pose.
+  if(a&&rival&&['kick','heavy','punch'].includes(a.name)){
+    const suffix=a.name[0].toUpperCase()+a.name.slice(1);
+    if(clips['mid'+suffix]&&clips['close'+suffix]){
+      const first=a.move?.strikes?.[0]?.frame??6;
+      if(!ranges.has(a)||a.frame<first){
+        const gap=Math.abs(rival.x-f.x);
+        ranges.set(a,gap<=122?'close'+suffix:gap<=156?'mid'+suffix:a.name);
+      }
+      return choose(ranges.get(a),a.frame,true);
+    }
+  }
   if(a?.name==='kick'&&clips.closeKick&&rival){
     // Same close-range alternate designed for Vesper; hold through contact.
     if(a.frame<6||!closeKicks.has(a))closeKicks.set(a,Math.abs(rival.x-f.x)<167);
@@ -139,7 +152,9 @@ export function rosterFrameIndex(f,time,pack,rival,{reduced=false,contact=null}=
   }
   if(pose==='walk'&&clips.walk){
     const reverse=(f.walkDelta??f.vx)*f.facing<0;
-    const clip=reverse&&clips.walkBack?'walkBack':'walk';
+    const standard=reverse&&clips.walkBack?'walkBack':'walk';
+    const tight=reverse?'tightWalkBack':'tightWalk';
+    const clip=clips[tight]&&rival&&Math.abs(rival.x-f.x)<152?tight:standard;
     const phase=(f.walkDistance??age*Math.abs(f.vx||0))/Math.max(1,stride);
     const count=clips[clip].length,step=wrap(Math.floor(phase*count),count);
     return choose(clip,reverse&&clip==='walk'?count-1-step:step);

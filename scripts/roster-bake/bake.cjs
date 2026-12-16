@@ -7,7 +7,7 @@ const args=['--disable-dev-shm-usage','--use-gl=angle','--use-angle=swiftshader'
 const source='http://localhost:49479';
 const names=['kai','vesper','onyx','rei'],filter=process.env.RIFT_CLIPS?.split(',')||[];
 const only=process.argv.slice(2).filter(s=>names.includes(s)),probe=process.argv.includes('--probes');
-const stride=[160,60,172,168],idleFps=[14,14,12,15];
+const stride=[96,60,172,96],idleFps=[14,14,12,15];
 const preserve=process.env.RIFT_PRESERVE;
 async function bake(browser,id){
  const name=names[id],seed=id===1&&preserve;
@@ -23,6 +23,7 @@ async function bake(browser,id){
  await page.route(source+'/**',r=>{
    const {pathname:p}=new URL(r.request().url());
    if(p==='/')return r.fulfill({contentType:'text/html',body:'<!DOCTYPE html><body></body>'});
+   if(p==='/direction.mjs')return r.fulfill({contentType:'text/javascript',body:fs.readFileSync(path.join(__dirname,'direction.mjs'),'utf8')});
    if(p==='/offline-neutral.js')return r.fulfill({contentType:'text/javascript',body:process.env.RIFT_NEUTRAL_MODULE?fs.readFileSync(process.env.RIFT_NEUTRAL_MODULE,'utf8'):'export const sample=()=>null;'});
    if(p==='/offline-pose.js')return r.fulfill({contentType:'text/javascript',body:process.env.RIFT_POSE_MODULE?
      fs.readFileSync(process.env.RIFT_POSE_MODULE,'utf8'):'export const sampleRosterPose=(T,f,m,time,p)=>p;'});
@@ -34,6 +35,8 @@ async function bake(browser,id){
     import('./vendor/three.module.js'),import('./fight-models3d.js'),import('./motion.js'),import('./fight-pose3d.js'),
     import('./vesper-rig3d.js'),import('./vesper-motion.js'),import('./combat.js'),import('./offline-pose.js'),import('./fight-surfaces3d.js'),
   ]);
+  const art=await import('./direction.mjs');
+  if((id===0||id===3)&&stride!==art.stepLength)throw Error('Walk stride does not match authoring');
   let s=8223;Math.random=()=>((s=s*16807%2147483647)/2147483647);
   const scene=new T.Scene();
   if(id===1&&!await rig.preloadVesperV7())throw Error('Original Vesper model not found');
@@ -55,18 +58,27 @@ async function bake(browser,id){
   const actual=['punch','kick','heavy','sweep','uppercut','airPunch','airKick','airHeavy','throw',...[
      ['riftBurst','riftStorm'],['afterimage','neonCyclone'],['faultLine','faultBreaker'],['mirageStep','phantomRush']
   ][id]];
+  const variants={};
+  if(id===0||id===3){
+    for(const key of ['kick','punch','heavy','walk','walkBack']){
+      for(const prefix of key.startsWith('walk')?['tight']:['close','mid']){
+        variants[prefix+key[0].toUpperCase()+key.slice(1)]={base:key,variant:prefix};
+      }
+    }
+  }
   const states={idle:16,walk:16,walkBack:16,dash:16,dashBack:16,crouch:9,guard:9,lowguard:9,jump:25,hurt:25,airHurt:25,down:28,throwTaken:40,win:26};
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),q=n=>Math.round(n*10)/10;
   const clipPlans={};
   if(id===2)states.kickGuard=9;
-  for(const name of [...Object.keys(states),...actual]){
+  for(const name of [...Object.keys(states),...actual,...Object.keys(variants)]){
     if(prior.includes(name)||filter.length&&!filter.includes(name))continue;
-    const move=getMoveData(id,name),isMove=actual.includes(name);
+    const base=variants[name]?.base??name;
+    const move=getMoveData(id,base),isMove=actual.includes(base);
     if(isMove&&!move)throw Error('No actual move: '+name);
-    const n=move?.duration ?? states[name];
+    const n=move?.duration ?? states[base];
     const dense=['neonCyclone','phantomRush','afterimage'].includes(name);
     const set=new Set([0,n-1]);
-    const phase=name==='idle'||name.startsWith('walk')?1:
+    const phase=name==='idle'||base.startsWith('walk')?1:
       name==='jump'||name.endsWith('Hurt')||name==='hurt'||name==='down'||name==='win'?4:
       name==='throwTaken'?3:dense?3:n>22?3:2;
     for(let k=0;k<n;k+=phase)set.add(k);
@@ -82,6 +94,8 @@ async function bake(browser,id){
   const ctx=document.createElement('canvas');ctx.width=W;ctx.height=H;
   const copy=ctx.getContext('2d',{willReadFrequently:true});
   window.getFrame=(type,frame)=>{
+     const variant=variants[type]?.variant;
+     type=variants[type]?.base??type;
      const move=getMoveData(id,type), a=!!move, air=type==='jump'||type==='airHurt'||type.startsWith('air');
      const name=type==='kickGuard'?'guard':type==='walkBack'?'walk':type==='dashBack'?'dash':type==='airHurt'?'hurt':type==='throwTaken'?'down':type;
      const n=move?.duration??states[type],dash=type.startsWith('dash')?{back:type.endsWith('Back'),frame}:null;
@@ -102,10 +116,12 @@ async function bake(browser,id){
      }
      const m=sampleMotion(f,time),p0=id===1?sampleVesper(f,m,time):pose3D(f,m,time);
      const p=sampleRosterPose(T,f,m,time,p0,model);
+     art.direct(f,p,variant);
      const loopStart=frame===0||frame<(window.priorFrame??-1);
      if(loopStart)model.update(p,time+.8,f);
      window.priorFrame=frame;
      model.update(p,time,f);
+     art.finish(T,model,p,f);
      renderer.render(scene,camera);
      copy.clearRect(0,0,W,H);copy.drawImage(renderer.domElement,0,0);
      const data=copy.getImageData(0,0,W,H).data;
@@ -132,6 +148,7 @@ async function bake(browser,id){
   };
   return clipPlans;
  },{id,scale,W,H,pivotX,pivotY,probe,filter,prior:Object.keys(result.clips),stride:result.stride,idleFps:result.idleFps});
+ const written=new Map();
  const cells=Object.entries(plans).flatMap(([clip,ticks])=>ticks.map(frame=>[clip,frame]));
  const max=1536;
  const count=cells.length,boards=[];let x=0,y=0,row=0,width=0,tiles=[];
@@ -158,8 +175,17 @@ async function bake(browser,id){
        boards.push({input:Buffer.from('<svg width="240" height="202"><text font-family="DejaVu Sans" x="8" y="15" font-size="12" fill="white">'+clip+' '+frame+'</text><path d="M0,179 h240" stroke="#acaeb6" stroke-width="1" opacity=".3"/></svg>'),left:col*bw,top:row*bh});
        continue;
      }
+     // Range variants share their identical anticipation and return cells.
+     // Reuse only exact image matches; each pose keeps its own markers.
+     const hash=require('node:crypto').createHash('sha256').update(input).digest('hex');
+     if(written.has(hash)){
+       (result.clips[clip]??=[]).push({...meta,...written.get(hash)});
+       (result.ticks[clip]??=[]).push(frame);
+       continue;
+     }
      if(x+w>max){x=0;y+=row;row=0;}
      if(y+h>max)await saveSheet();
+     written.set(hash,{a:result.atlases.length,x,y});
      (result.clips[clip]??=[]).push({...meta,a:result.atlases.length,x,y});
      (result.ticks[clip]??=[]).push(frame);
      tiles.push({input,top:y,left:x});
