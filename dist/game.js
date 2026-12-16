@@ -24,6 +24,8 @@ const graphicsNames=['Auto','Performance','Balanced','Detail','Canvas 2D'];
 const defaults={difficulty:3,graphics:'auto',music:5,effects:8,shake:!matchMedia('(prefers-reduced-motion: reduce)').matches,muted:false,swap:false};
 let prefs={...defaults};
 try {prefs={...prefs,...JSON.parse(localStorage.getItem('rift-options'))}}catch{}
+// Preserve the old combined switch on first load, then store both independently.
+if(typeof prefs.rumble!=='boolean')prefs.rumble=!!prefs.shake;
 if(![0,1,2,3].includes(prefs.difficulty))prefs.difficulty=defaults.difficulty;
 if(!graphicsModes.includes(prefs.graphics))prefs.graphics=defaults.graphics;
 const save=()=>{try{localStorage.setItem('rift-options',JSON.stringify(prefs))}catch{}};
@@ -100,7 +102,15 @@ function requestAudio(e){
 }
 new MutationObserver(paintRendererStatus).observe(arena.canvas,{attributes:true,attributeFilter:['data-renderer','data-renderer-reason']});
 void arena.threeReady?.then(paintRendererStatus);
+function activateFocusedButton(event){
+  // Space is a gameplay control; keep the existing in-match Enter shortcut.
+  if(view==='fight'&&event.code!=='Enter')return false;
+  const focused=document.activeElement;
+  if(!focused?.matches('button:focus-visible')||!game.contains(focused))return false;
+  focused.click();return true;
+}
 const input=new Input({
+  onFocusedButton:activateFocusedButton,
   onNav:nav, onDevice:()=>{buttons();if(view==='guide')guideContent()},
   onChange:(pads,lost)=>{
     notice(lost?'Controller disconnected':(pads.length===1?'Controller connected':'Two controllers connected'));
@@ -109,7 +119,12 @@ const input=new Input({
     else if(view==='guide')guideContent();
     buttons();
   },
-  onMap:()=>{if(!input.learning){audio.sfx('confirm');guide(2);notice('Controller mapping saved')}else{audio.sfx('move');mapContent()}}
+  onMap:saved=>{
+    if(input.learning){audio.sfx('move');mapContent();return;}
+    if(saved)audio.sfx('confirm');
+    guide(2);
+    notice(saved?'Controller mapping saved':'Mapping active but not saved. Reload resets it.');
+  }
 });
 const names=['arcade','versus','training','options'];
 const difficulties=['Easy','Normal','Hard','Beginner'];
@@ -244,6 +259,7 @@ function options(at=0){
     ['Music',adjust('music',level),prefs.music*10+'%'],
     ['Sound effects',adjust('effects',level),prefs.effects*10+'%'],
     ['Screen shake',adjust('shake',v=>!v),prefs.shake?'On':'Off'],
+    ['Controller rumble',adjust('rumble',v=>!v),prefs.rumble?'On':'Off'],
     ['Graphics quality',d=>{selectGraphics(graphicsModes[((graphicsModes.indexOf(activeGraphics)<0?(d===1?-1:0):graphicsModes.indexOf(activeGraphics))+d+graphicsModes.length)%graphicsModes.length]);options(cursor)},graphicsNames[graphicsModes.indexOf(activeGraphics)]??'Balanced'],
     ['First stick in versus',adjust('swap',v=>!v),prefs.swap?'Player 2':'Player 1'],
     ['Controls & moves',()=>openGuide() ],
@@ -284,7 +300,11 @@ function guideContent(){
         '<button class="row" data-i="'+input.pads.length+'">Restore defaults</button></div><p>'+input.pads.map(p=>esc(p.id)).join(' · ')+'</p>':'')+
       '<p>In Options, assign the first controller to Player 2 for keyboard vs. stick. Two controllers work side by side. For smaller sticks, skip Throw or Super during mapping. Use Guard + Punch for Throw and Guard + Special for Super.</p><p><a href="assets/sfx/CREDITS.txt" target="_blank" rel="noopener">Audio credits</a></p>';
     choices=input.pads.map(p=>()=>{input.learning={seq:[],index:p.index};setView('mapping');mapContent()});
-    if(input.pads.length)choices.push(()=>{input.maps={};try{localStorage.removeItem('rift-maps')}catch{}guide(2);notice('Defaults restored')});
+    if(input.pads.length)choices.push(()=>{
+      input.maps={};
+      const saved=input.persistMappings();
+      guide(2);notice(saved?'Defaults restored':'Defaults active but not saved. Reload resets them.');
+    });
     active(0,false);
   }
 }
@@ -321,7 +341,6 @@ function perform(i=cursor,delta=1){
   if(row)choice[1](delta);else choice();
 }
 function nav(n,e){
-  if(e?.code==='Enter'&&document.activeElement?.matches('button:focus-visible')){document.activeElement.click();return}
   if(n==='mute'){toggleMute(e);return}
   if(n==='full'){fullscreen();return}
   if(n==='controls'){openGuide();return}
@@ -427,7 +446,7 @@ function onCombat(e){
   const cue=combatCue(e);
   audio.sfx(cue.name,cue.options);
   if(e.owner===0 && e.combo)best=Math.max(best,e.combo);
-  if((e.type==='hit'||e.type==='throw')&&prefs.shake){
+  if((e.type==='hit'||e.type==='throw')&&prefs.rumble){
     try{
       const pad=input.forPlayer(e.target,swap());
       if(e.target===0||mode==='versus')pad?.vibrationActuator?.playEffect?.('dual-rumble',{startDelay:0,duration:e.super?170:80,weakMagnitude:.3,strongMagnitude:e.super?.65:.26})?.catch(()=>{});

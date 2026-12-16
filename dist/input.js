@@ -25,8 +25,8 @@ export function readPad(pad, mapping) {
   return v;
 }
 export class Input {
-  constructor({onNav,onChange,onDevice,onMap}) {
-    Object.assign(this,{onNav,onChange,onDevice,onMap});
+  constructor({onNav,onChange,onDevice,onMap,onFocusedButton}) {
+    Object.assign(this,{onNav,onChange,onDevice,onMap,onFocusedButton});
     this.keys=new Set(); this.tap=new Set(); this.pads=[]; this.prev=new Map(); this.padTaps=new Map();
     this.touch=empty(); this.touchTap=empty(); this.device=primaryDevice();
     try {this.maps=JSON.parse(localStorage.getItem('rift-maps'))||{};} catch {this.maps={};}
@@ -34,6 +34,11 @@ export class Input {
       if(e.metaKey||e.ctrlKey||e.altKey||e.code==='Tab')return;
       if([...keysets.flat(),'Enter','Backspace','KeyM','KeyF','KeyP','KeyC','KeyR','NumpadEnter'].includes(e.code))e.preventDefault();
       if(e.repeat)return;
+      // Switching from a pad can redraw the footer and replace the focused node.
+      // Resolve keyboard activation first, without leaking Space into the next round.
+      if(['Enter','NumpadEnter','Space'].includes(e.code)&&this.onFocusedButton?.(e)){
+        this.changeDevice('keys');return;
+      }
       this.changeDevice('keys');this.keys.add(e.code);this.tap.add(e.code);
       const n={KeyW:'up',KeyA:'left',KeyS:'down',KeyD:'right',ArrowUp:'up',ArrowDown:'down',ArrowRight:'right',ArrowLeft:'left',Enter:'ok',NumpadEnter:'ok',Space:'ok',KeyJ:'ok',KeyK:'back',Escape:'escape',Backspace:'back',KeyM:'mute',KeyF:'full',KeyP:'pause',KeyC:'controls',KeyR:'reset'}[e.code];
       if(n)this.onNav(n,e);
@@ -94,6 +99,14 @@ export class Input {
     }
     this.prev=next;
   }
+  persistMappings(){
+    try{
+      const value=Object.keys(this.maps).length?JSON.stringify(this.maps):null;
+      if(value===null)localStorage.removeItem('rift-maps');
+      else localStorage.setItem('rift-maps',value);
+      return localStorage.getItem('rift-maps')===value;
+    }catch{return false;}
+  }
   learn(btn){
     const m=this.learning;
     if(!m || (btn<0 && m.seq.length<5) || (btn>=0 && m.seq.includes(btn)))return;
@@ -101,8 +114,9 @@ export class Input {
     const p=this.pads.find(p=>p.index===m.index);
     if(m.seq.length===8 && p){
       this.maps[p.id]=padDefault.slice(0,4).concat(m.seq);
-      try{localStorage.setItem('rift-maps',JSON.stringify(this.maps))}catch{}
+      const saved=this.persistMappings();
       this.learning=null;
+      this.onMap(saved);return;
     }
     this.onMap();
   }
