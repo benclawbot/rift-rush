@@ -117,9 +117,12 @@ test('Android touch sound recovery and Arcade difficulty persist without unmutin
       return route.fulfill({path:fileURLToPath(new URL(path==='/'?'index.html':path.slice(1),dist))});
     });
     await page.goto(site+'/?render=2d');
-    await page.getByText('Sound needs a tap',{exact:true}).waitFor();
+    await page.getByText('Music on · starts on tap',{exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>Boolean(window.lastAudio)),false);
-    await page.getByRole('button',{name:'Enable sound',exact:true}).tap();
+    await page.getByRole('button',{name:'arcade',exact:true}).tap();
+    await page.waitForFunction(()=>window.lastAudio?.state==='running');
+    await page.reload();
+    await page.getByRole('button',{name:'Play now',exact:true}).tap();
     await page.getByText('Sound ready',{exact:true}).waitFor();
     assert.equal(await page.evaluate(()=>window.lastAudio.state),'running');
     await page.evaluate(()=>window.lastAudio.suspend());

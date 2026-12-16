@@ -1,4 +1,5 @@
 import {drawSignatureArt} from './signature-art.js';
+import {drawStrikeEcho} from './impact-fx.js';
 
 const PALETTES=[
   ['#fd4c23','#ffad57','#fff1ca'],
@@ -181,6 +182,7 @@ export function drawSignatureContactCore(c,shot,reduced=false){
   c.fillStyle=lit;
   if(reduced){diamond(c,0,0,12,7);c.restore();return true;}
   if((shot.path==='rise'))c.rotate(-.85);
+  drawStrikeEcho(c,shot,true);
   c.fillStyle=dark;diamond(c,0,0,w*.92,11*(1-u*.65));
   c.fillStyle=lit;diamond(c,2,-1,w*.68,7.5*(1-u*.62));
   c.fillStyle=core;diamond(c,1,-2,w*.37,4.5*(1-u*.69));

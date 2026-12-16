@@ -115,6 +115,14 @@ export function rosterFrameIndex(f,time,pack,rival,{reduced=false,contact=null}=
   const {clips,ticks,stride=60,idleFps=14}=pack;
   const a=f.action??f.finishPose,age=f.poseFrames??0;
   const pose=f.pose==='walk' && f.walkDelta===0?'idle':f.pose??'idle';
+  // Only the wide-set Onyx stance has the extra complete guard poses.
+  // Reach and walk clips below already select their own distance variants.
+  const narrow=f.id===2&&rival&&rival.hp!==0&&Math.abs(rival.x-f.x)<152;
+  const stance=clip=>{
+    if(!narrow)return clip;
+    const compact='tight'+clip[0].toUpperCase()+clip.slice(1);
+    return clips[compact]?compact:clip;
+  };
   const choose=(clip,t,exact=false)=>{
     const marks=ticks?.[clip];
     const count=clips[clip].length;
@@ -163,13 +171,13 @@ export function rosterFrameIndex(f,time,pack,rival,{reduced=false,contact=null}=
   if(pose==='hurt'&&f.grounded===false&&clips.airHurt)return normalized('airHurt',f.t);
   if(pose==='guard'&&clips.kickGuard&&rival?.action?.name==='kick'&&Math.abs(rival.x-f.x)<175){
     const tick=rival.action.frame;
-    if(tick>=5&&tick<17)return normalized('kickGuard',Math.min((tick-5)/4,(17-tick)/7));
+    if(tick>=5&&tick<17)return normalized(stance('kickGuard'),Math.min((tick-5)/4,(17-tick)/7));
   }
   if(pose!=='idle'&&clips[pose]){
     const t=pose==='down'&&f.hp===0?Math.min(.60,f.t??0):['crouch','guard','lowguard'].includes(pose)?age/6:f.t;
-    return normalized(pose,t);
+    return normalized(stance(pose),t);
   }
-  return choose('idle',reduced?0:wrap(Math.floor(time*idleFps),clips.idle.length));
+  return choose(stance('idle'),reduced?0:wrap(Math.floor(time*idleFps),clips.idle.length));
 }
 // Read the authored ankle markers crossed on a single simulation tick. A fast
 // walk can skip a cell; sampling only the visible index would miss that foot.

@@ -13,18 +13,19 @@ async function createSampler(author,base){
   const local=n=>from(path.join(base,'scripts/roster-bake'),n);
   const {seatHead}=await local('profile.mjs'),{direct}=await local('direction.mjs');
   const {sample}=await local('vesper-approved-keys.mjs');
-  const {sampleRosterPose:kai}=await local('kai-onyx.mjs');
+  const {sampleRosterPose:kaiOnyx}=await local('kai-onyx.mjs');
+  const {sampleRosterPose:rei}=await local('rei.mjs');
   const {sampleRosterPose:vesper}=await local('vesper-offline.mjs');
   const durations={idle:16,walk:16,walkBack:16,dash:16,dashBack:16,crouch:9,guard:9,
-    lowguard:9,jump:25,hurt:25,airHurt:25,down:28,throwTaken:40,win:26};
+    lowguard:9,kickGuard:9,jump:25,hurt:25,airHurt:25,down:28,throwTaken:40,win:26};
   const primary=['idle','walk','kick','closeKick','punch','throwTaken'];
   return function pose(book,type,i){
     const {id,stride,idleFps}=book;
     const frame=book.ticks[type][i],rect=book.clips[type][i];
     let variant;
-    if(id===0)type=type.replace(/^(close|mid|tight)(.)/,(_,v,c)=>(variant=v,c.toLowerCase()));
+    if(id===0||id===3)type=type.replace(/^(close|mid|tight)(.)/,(_,v,c)=>(variant=v,c.toLowerCase()));
     const move=getMoveData(id,type),air=type==='jump'||type==='airHurt'||type.startsWith('air');
-    const name={walkBack:'walk',dashBack:'dash',airHurt:'hurt',throwTaken:'down'}[type]??type;
+    const name={kickGuard:'guard',walkBack:'walk',dashBack:'dash',airHurt:'hurt',throwTaken:'down'}[type]??type;
     const n=move?.duration??durations[type]??25,dash=type.startsWith('dash')?{back:type.endsWith('Back'),frame}:null;
     const motionTick=type.startsWith('walk')?frame*stride/16/7.2:frame;
     const time=type==='idle'?frame/idleFps:motionTick/60;
@@ -41,7 +42,7 @@ async function createSampler(author,base){
       f.reaction={pose:'down',remaining:28-frame,duration:28};f.t=frame/28;
     }
     const m=sampleMotion(f,time);
-    const p=id===0?kai(null,f,m,time,pose3D(f,m,time)):
+    const p=id!==1?(id===3?rei:kaiOnyx)(null,f,m,time,pose3D(f,m,time)):
       primary.includes(type)?sample(type,frame).pose:vesper(null,f,m,time,sampleVesper(f,m,time));
     direct(f,p,variant);
     const profile=seatHead(p,f);
@@ -52,13 +53,15 @@ async function createSampler(author,base){
 // Freeze only the 2D authoring cues needed by the painter. The game never
 // downloads these; anyone can regenerate the sheets from a fresh checkout.
 const zlib=require('node:zlib');
+const {variants,compress}=require('./onyx-range.cjs');
 const snapshot=path.join(__dirname,'paint-keys.json.gz');
 async function saveKeys(author,base){
   const sample=await createSampler(author,base),actors=[];
-  for(const slug of ['kai','vesper']){
+  for(const slug of ['kai','vesper','onyx','rei']){
     const book=JSON.parse(fs.readFileSync(path.join(base,'dist/assets/roster-baked',slug,'fighter.json')));
     const clips={};
     for(const [key,frames] of Object.entries(book.clips)){
+      if(book.id===2&&variants.has(key))continue;
       clips[key]=frames.map((_,i)=>{
         const {f,p,profile}=sample(book,key,i);
         const {clip,clipFrame,pose,t,action}=f;
@@ -79,6 +82,8 @@ async function readKeys(base){
   const {getMoveData}=await import(pathToFileURL(path.join(base,'dist/combat.js')).href);
   return function sample(book,key,i){
     const {id}=book;
+    const variant=id===2&&variants.get(key);
+    if(variant)return compress(sample(book,variant.key,i),variant);
     const {clip,clipFrame,pose,t,move,p,profile}=actors[id][key][i];
     if(clipFrame!==book.ticks[key][i])throw Error('Re-export pose keys: '+book.slug+' '+key+' '+i);
     // Vesper's close kick has its own poses but plays on the kick clock.

@@ -1,6 +1,6 @@
 import {roster,stages,modes,actions,actionNames,keyNames,icon} from './catalog.js';
 import {Input} from './input.js';
-import {AudioEngine,combatCue} from './audio.js';
+import {AudioEngine,combatCue,soundPreferences} from './audio.js';
 import {Combat} from './combat.js';
 import {Arena} from './arena.js';
 import {matchFrameStatus,footPlant} from './roster-frames.js';
@@ -21,9 +21,10 @@ practiceStyle.textContent=`
 document.head.append(practiceStyle);
 const graphicsModes=['auto','low','medium','high','canvas'];
 const graphicsNames=['Auto','Performance','Balanced','Detail','Canvas 2D'];
-const defaults={difficulty:3,graphics:'auto',music:5,effects:8,shake:!matchMedia('(prefers-reduced-motion: reduce)').matches,muted:false,swap:false};
+const defaults={difficulty:3,graphics:'auto',shake:!matchMedia('(prefers-reduced-motion: reduce)').matches,swap:false};
 let prefs={...defaults};
 try {prefs={...prefs,...JSON.parse(localStorage.getItem('rift-options'))}}catch{}
+Object.assign(prefs,soundPreferences(prefs));
 // Preserve the old combined switch on first load, then store both independently.
 if(typeof prefs.rumble!=='boolean')prefs.rumble=!!prefs.shake;
 if(![0,1,2,3].includes(prefs.difficulty))prefs.difficulty=defaults.difficulty;
@@ -60,7 +61,7 @@ function paintRendererStatus(){
 }
 const soundLabels={
   muted:['Sound muted','Unmute sound'],
-  locked:['Sound needs a tap','Enable sound'],
+  locked:['Music on · starts on tap','Play now'],
   interrupted:['Sound interrupted','Retry sound'],
   starting:['Starting sound…','Retry sound'],
   running:['Sound ready','Mute sound'],
@@ -68,8 +69,9 @@ const soundLabels={
 };
 function paintAudioStatus(){
   const state=prefs.muted?'muted':(audio.getStatus?.()??'locked');
-  const [label,action]=state==='running'&&prefs.music===0&&prefs.effects===0
-    ?['Volume levels are 0%','Open audio settings']:(soundLabels[state]??soundLabels.locked);
+  const silent=(state==='running'||state==='locked')&&prefs.music===0&&prefs.effects===0;
+  const [label,action]=silent?['Volume levels are 0%','Open audio settings']:
+    state==='locked'&&prefs.music===0?['Music off','Start sound']:(soundLabels[state]??soundLabels.locked);
   game.querySelectorAll('[data-audio-status]').forEach(block=>{
     block.dataset.audioState=state;
     const desc=block.querySelector('[data-audio-label]');
@@ -77,11 +79,11 @@ function paintAudioStatus(){
     const button=block.querySelector('button');
     button.hidden=!action;
     if(button.textContent!==action)button.textContent=action;
-    button.dataset.do=state==='running'&&prefs.music===0&&prefs.effects===0?'sound-options':'sound-enable';
+    button.dataset.do=silent?'sound-options':'sound-enable';
   });
 }
 const rendererStatus=(compact=false)=>'<div '+(compact?'':'id="renderer-status" ')+'class="renderer-status" data-renderer-status role="status" aria-label="Current graphics renderer">'+(compact?'':'<b>Graphics renderer</b>')+'<strong></strong>'+(compact?'':'<span></span>')+'</div>';
-const audioStatus=()=>'<div class="audio-status" data-audio-status><span data-audio-label role="status"></span><button data-do="sound-enable" type="button">Enable sound</button></div>';
+const audioStatus=()=>'<div class="audio-status" data-audio-status><span data-audio-label role="status"></span><button data-do="sound-enable" type="button">Play now</button></div>';
 const systemStatus=()=>'<aside class="system-status" aria-label="Graphics and sound">'+rendererStatus()+audioStatus()+'</aside>';
 function refreshSystem(){
   paintRendererStatus();paintAudioStatus();
@@ -375,7 +377,7 @@ async function fullscreen(){
   buttons();
 }
 document.addEventListener('fullscreenchange',buttons);
-for(const type of ['touchend','pointerup','click','keydown'])window.addEventListener(type,primeAudio,{capture:true,passive:true});
+for(const type of ['pointerdown','touchend','pointerup','click','keydown'])window.addEventListener(type,primeAudio,{capture:true,passive:true});
 game.addEventListener('pointermove',e=>{
   if(e.pointerType==='touch'||(!e.movementX&&!e.movementY))return;
   const el=e.target.closest('[data-i]');if(el)active(+el.dataset.i);

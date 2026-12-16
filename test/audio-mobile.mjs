@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {AudioEngine} from '../dist/audio.js';
+import {AudioEngine,soundPreferences} from '../dist/audio.js';
 
 const touch = (type, isTrusted=true) => ({type,isTrusted,pointerType:'touch'});
 const audioParam=()=>({value:1,setTargetAtTime(v){this.value=v;},cancelScheduledValues(){}});
@@ -19,6 +19,44 @@ function mobile(t) {
   });
   return {mixer,states,documentEvents,windowEvents};
 }
+
+test('music defaults on at 50%; a saved zero or explicit mute is never treated as missing',()=>{
+  assert.deepEqual(soundPreferences(),{music:5,effects:8,muted:false});
+  assert.deepEqual(soundPreferences({music:0,effects:0,muted:true}),{music:0,effects:0,muted:true});
+  assert.deepEqual(soundPreferences({music:null,effects:12}),{music:5,effects:8,muted:false});
+  assert.equal(soundPreferences({music:3}).music,3);
+});
+
+test('an ordinary first tap starts the queued menu score once, while saved mute stays silent', async t=>{
+  const {mixer}=mobile(t);
+  let contexts=0;
+  const beats=[];
+  window.AudioContext=class {
+    constructor(){contexts++;this.state='suspended';this.currentTime=0;}
+    resume(){this.state='running';return Promise.resolve();}
+    createGain(){return node();}
+  };
+  mixer.createMixer=()=>{mixer.musicBus=node();mixer.musicBus.gain.value=mixer.musicVolume;};
+  mixer.loadSamples=async()=>{};
+  mixer.playBeat=track=>beats.push(track.score);
+  mixer.music('menu');
+  assert.equal(mixer.musicVolume,.5);
+  assert.equal(contexts,0);
+  mixer.mute(soundPreferences({muted:true}).muted);
+  assert.equal(await mixer.unlock(touch('pointerup')),false);
+  assert.equal(contexts,0);
+  assert.equal(beats.length,0);
+  mixer.mute(false);
+  assert.equal(await mixer.unlock(touch('pointerup')),true);
+  const first=mixer.track;
+  assert.equal(mixer.musicBus.gain.value,.5);
+  assert.equal(beats.length,1);
+  assert.equal(beats[0].bpm,115);
+  assert.equal(await mixer.unlock(touch('click')),true);
+  assert.equal(mixer.track,first);
+  assert.equal(contexts,1);
+  assert.equal(beats.length,1);
+});
 
 test('pre-activation touch down and scripted clicks cannot create a locked audio graph',async t=>{
   const {mixer,states}=mobile(t);

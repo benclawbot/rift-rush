@@ -52,7 +52,7 @@ Double-tap a direction to dash. Crouch and kick to sweep. Crouch and press Heavy
 
 Kai, Vesper, Onyx, and Rei use pre-rendered, character-specific frame sequences. Each of the 44 selectable attacks has a dedicated clip timed to the existing combat state. No live fighter rig or skinning is needed on the player's device. The 3D arena, distance-sensitive camera, stage weather and local hit effects remain. Covers the same matches in Canvas compatibility mode.
 
-Effects distinguish a blocked hit, a clean hit, a counter and a super. The [impact replay](https://rift-rush.benclawbot.chatgpt.site/vesper-lab.html) has a hit-effects switch and half-speed playback. System reduced motion uses a small, stationary contact marker instead of flying particles or a flash.
+Confirmed hits carry the attacker's signature: Kai's flames, Vesper's ribbons, Onyx's gold-edged stone and Rei's cyan lightning. Blocks use a separate guard effect. The [impact replay](https://rift-rush.benclawbot.chatgpt.site/vesper-lab.html) has a hit-effects switch and half-speed playback. System reduced motion uses a small, stationary contact marker instead of flying particles or a flash.
 
 The stages have separate stereo battle tracks by MintoDog: **Hard Battle 2** at Neon Heights, **Heavy Battle 2** at Ember Shrine, and **Hard Battle 1** at Storm Harbor. The fight tracks are bundled locally and licensed CC0. Menu music, fight announcements, and impact sounds are unchanged.
 
@@ -92,6 +92,6 @@ Fighter frames are selected deterministically from the combat clock and reverse 
 
 #### Sound and learning the game
 
-- On a phone, tap the sound control if audio is interrupted or the browser requires another gesture. **Enable sound** is a retry; **Mute** is a separate choice. Backgrounding the page should not restart your preference or silently unmute it.
+- Music is on at 50% by default. Your first menu tap or keypress starts it, or use **Play now**. If the browser interrupts sound, tap **Retry sound**. A saved mute or 0% music level stays off.
 - Pick **Beginner** on the Arcade setup for slower, signposted attacks and time to reply. **Easy** keeps the more forgiving timing with a larger move set; **Normal** and **Hard** retain their existing behavior.
 - **Options → Graphics quality** switches between Auto, Performance, Balanced, Detail, and Canvas 2D. Detail requires WebGL 2 and can cost battery or frame rate. If the graphics status says Canvas compatibility, the same matches are playable, but the rendered fighters and scenery are 2D.

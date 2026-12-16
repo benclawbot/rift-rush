@@ -9,6 +9,14 @@ const KINDS=Object.freeze({
   clash:   {life:18,radius:80, count:13,speed:14, color:'#b1abff',core:'#eef0ff'},
 });
 const HEAVY_MOVES=new Set(['heavy','airHeavy','sweep','uppercut','faultLine']);
+// One identity for the contact light, reflected glow, ink and fragments.
+// Guard and clash deliberately retain their neutral defensive colours.
+const INKS=[
+  {color:'#ff6228',core:'#fff3c0',edge:'#ffb631',shadow:'#93203b'},
+  {color:'#ff328e',core:'#fff1fe',edge:'#ff97df',shadow:'#5d196c'},
+  {color:'#ffb523',core:'#fff3cb',edge:'#ffe594',shadow:'#482d35'},
+  {color:'#1eeae3',core:'#ebffff',edge:'#8efdff',shadow:'#2253ae'},
+];
 export const MAX_IMPACT_PARTICLES=48,MAX_IMPACT_SHOTS=8;
 const unit=x=>Math.max(0,Math.min(1,x));
 const jitter=(seed,i)=>{const x=Math.sin(seed*.73+i*127.1)*43758.5453;return x-Math.floor(x);};
@@ -16,7 +24,9 @@ export function impactProfile(e={}){
   const k=e.type==='block'||e.type==='throwtech'?'guard':e.type==='clash'?'clash':
     e.type==='throw'?'throw':e.type!=='hit'?null:e.super?'super':e.counter?'counter':
       e.knockdown||e.launch||e.damage>=10||HEAVY_MOVES.has(e.move)?'heavy':'hit';
-  return k?{impact:k,...KINDS[k]}:null;
+  if(!k)return null;
+  const ink=e.type==='hit'||e.type==='throw'?INKS[e.fighterId]:null;
+  return {impact:k,...KINDS[k],...ink};
 }
 export function impactParticle(shot,i){
   const seed=shot.seed|0,j=jitter(seed,i),k=jitter(seed,i+214),v=jitter(seed,i+119);
@@ -26,7 +36,8 @@ export function impactParticle(shot,i){
   return {
     x:shot.x,y:shot.y,shot,age:0,life:Math.floor(shot.life*(.55+v*.4)),
     vx:Math.cos(theta)*speed*shot.direction*(reflecting?-1:1),
-    vy:Math.sin(theta)*speed*.69-1.5,color:i%3===0?shot.core:shot.color,
+    vy:Math.sin(theta)*speed*.69-1.5,color:i%3===0?shot.core:i%3===1&&shot.edge?shot.edge:shot.color,
+    fleck:shot.contact==='hit'&&!shot.volumeImpact&&i%3===1?shot.variant:null,
     size:.9+j*(shot.impact==='hit'?1.4:2.3),
   };
 }
@@ -51,6 +62,89 @@ function streak(c,theta,from,to,halfWidth){
   c.lineTo(from*x+gx,from*y+gy);c.lineTo(from*x*.65,from*y*.65);c.closePath();c.fill();
 }
 const slashAngles=[-1.12,-.72,-.39,-.05,.31,.65,1.11,2.51,3.34,3.87];
+// Short-lived pressure wave. Caller has already translated to the authored
+// contact and mirrored the canvas. Never create cues from a pose or a swing.
+export function drawStrikeEcho(c,shot,signature=false){
+  const {variant:id,age,impact,seed}=shot,ink=INKS[id];
+  if(!ink||shot.contact!=='hit'||shot.guard||shot.volumeImpact||age<0)return;
+  const counter=impact==='counter', heavy=impact!=='hit', life=signature?10:heavy?16:10;
+  if(age>=life)return;
+  const t=age/life, spread=1-(1-t)**3, base=c.globalAlpha;
+  const size=(signature?66:counter?127:heavy?110:67)*(.56+.56*spread);
+  const from=size*(.15+.52*spread), width=(heavy?1:.73)*(1-.60*t);
+  c.save();
+  // A counter cuts across the line of motion. A heavy compresses a split
+  // pressure front instead. Leave the centre open for the fist or boot.
+  if(counter){
+    c.globalAlpha=base*(1-t)**2;
+    for(let i=0;i<4;i++){
+      const a=-.93+i*Math.PI*.5;
+      c.fillStyle='#ff9e1c';streak(c,a,from,size*(i%2?1:1.23),5*width);
+      c.fillStyle='#fffbc5';streak(c,a,from,size*(i%2?.95:1.16),2.6*width);
+    }
+  }else if(heavy){
+    c.globalAlpha=base*.9*(1-t);
+    c.strokeStyle=ink.color;c.lineWidth=4*width;
+    rim(c,size,.22,-1.27,.74,.52,.85);
+    c.strokeStyle=ink.core;c.lineWidth=1.7*width;
+    rim(c,size,.22,-1.05,.16,.49,.80);
+    rim(c,size,.22,1.08,1.48,.52,.85);
+  }
+  // Animate a small number of hand-shaped accents in local polar space.
+  // Fixed seed, no texture downloads, blur filters or per-frame emitters.
+  const count=signature?3:heavy?6:4;
+  for(let i=0;i<count;i++){
+    const j=jitter(seed|0,i+615), k=jitter(seed|0,i+293);
+    const a=(i/(count-1)-.5)*2.61+(j-.5)*.39;
+    const len=size*(.66+.5*k)*(1-.33*spread), w=width*(4+4*j);
+    c.save();c.rotate(a);c.translate(from*(.56+.72*j),0);
+    c.globalAlpha=base*(1-t)*(.78+.22*k);
+    c.fillStyle=ink.color;
+    if(id===0){
+      // A double lick of flame breaks away from a hot inner tongue.
+      const tip=-len*(.21+.44*t),body=1.46*w;
+      c.beginPath();c.moveTo(0,-body*.47);
+      c.quadraticCurveTo(.39*len,-body,.46*len,tip*.8-body);
+      c.lineTo(.44*len,tip*.26);
+      c.bezierCurveTo(.69*len,tip*.1,.88*len,tip*.49,len,tip);
+      c.quadraticCurveTo(.89*len,.76*body,.68*len,.6*body);
+      c.lineTo(.77*len,1.25*body);
+      c.bezierCurveTo(.45*len,.4*body,.30*len,1.46*body,0,body*.44);c.fill();
+      c.fillStyle=ink.edge;
+      c.beginPath();c.moveTo(0,0);c.quadraticCurveTo(.28*len,-body,.41*len,tip*.45);
+      c.lineTo(.34*len,0);c.quadraticCurveTo(.62*len,.1*body,.81*len,tip*.26);
+      c.quadraticCurveTo(.4*len,body*.96,0,0);c.fill();
+    }else if(id===1){
+      // Tapered folded silk. Curl reverses across the strike.
+      const bend=(i%2?-1:1)*len*(.54-.9*t);
+      c.beginPath();c.moveTo(0,-w*.33);
+      c.bezierCurveTo(.3*len,bend,.66*len,bend,len,-.4*bend);
+      c.bezierCurveTo(.65*len,bend-w,.3*len,bend-w,0,w*.3);c.fill();
+      c.beginPath();c.moveTo(.18*len,bend*.44);
+      c.quadraticCurveTo(.56*len,bend+w*.44,len,-.4*bend);
+      c.lineWidth=1.9*width;c.strokeStyle=ink.core;c.stroke();
+    }else if(id===2){
+      // Faceted dark chips split along bright, gold seams.
+      const tip=len*(.52+.23*j);
+      c.translate(len*.27,0);c.rotate((j-.52)*1.8*spread);
+      c.fillStyle=ink.shadow;c.beginPath();c.moveTo(0,0);c.lineTo(.53*tip,-w*1.68);
+      c.lineTo(tip,-w*.31);c.lineTo(.79*tip,w);c.lineTo(.22*tip,w*1.13);c.closePath();c.fill();
+      c.fillStyle=ink.color;c.beginPath();c.moveTo(0,0);c.lineTo(.53*tip,-w*1.68);
+      c.lineTo(tip,-w*.31);c.lineTo(.48*tip,0);c.closePath();c.fill();
+      c.fillStyle=ink.edge;streak(c,-.06,0,tip,2.4*width);
+    }else{
+      // A fork grows from a stable elbow; no random lightning flicker.
+      const sign=i%2?-1:1, bend=w*sign*(1.46+.43*spread);
+      c.beginPath();c.moveTo(0,0);c.lineTo(.37*len,-bend);c.lineTo(.48*len,.26*bend);
+      c.lineTo(.79*len,-bend);c.lineTo(len,-.45*bend);
+      c.moveTo(.37*len,-bend);c.lineTo(.53*len,-bend*2.2);c.lineTo(.68*len,-2.3*bend);
+      c.lineWidth=4.7*width;c.strokeStyle=ink.color;c.stroke();
+      c.lineWidth=1.56*width;c.strokeStyle=ink.core;c.stroke();
+    }
+    c.restore();
+  }
+  c.restore();
+}
 // Painted contact cells advect away from the blow: a small hot origin,
 // irregular torn streaks, then cooler vapor. The silhouette never repeats a ring.
 function paintedBlow(c,shot,f,tilt){
@@ -63,8 +157,8 @@ function paintedBlow(c,shot,f,tilt){
   // fragmented strike even before the advected paint fans out.
   if(u<.42){
     c.globalAlpha=base*(1-u/.42);
-    for(let i=0;i<7;i++){
-      const a=(i-3)*.41+(jitter(shot.seed,i)-.5)*.24;
+    for(let i=0;i<4;i++){
+      const a=(i-1.5)*.67+(jitter(shot.seed,i)-.5)*.24;
       const length=r*(1.45+jitter(shot.seed,i+34)*1.55)*(1-.8*u);
       c.fillStyle=color;streak(c,a,r*.12,length,2.8);
       c.fillStyle=core;streak(c,a,0,length*.86,1.25);
@@ -110,6 +204,8 @@ function paintedBlow(c,shot,f,tilt){
       c.fillStyle=spray;
     }
   }
+  c.globalAlpha=base;
+  drawStrikeEcho(c,shot);
   if(u<.39){
     c.globalAlpha=base*(1-u*.94);c.fillStyle=core;
     diamond(c,1,0,(heavy?14:9)*(1-u),(heavy?6:4)*(1-u));
@@ -203,6 +299,20 @@ export function drawImpact(c,shot,reduced=false,ornament=null){
 export function drawImpactParticle(c,p){
   const u=unit(p.age/p.life),dx=p.vx*.84,dy=p.vy*.84;
   c.globalAlpha=(1-u)**1.7;c.fillStyle=p.color;
+  if(p.fleck!=null){
+    const w=p.size*(1-.54*u);
+    if(p.fleck===1){
+      diamond(c,p.x,p.y,2*w,3.4*w);return;
+    }
+    if(p.fleck===2){
+      c.beginPath();c.moveTo(p.x-2*w,p.y-w);c.lineTo(p.x+w,p.y-w*1.6);
+      c.lineTo(p.x+w*2,p.y);c.lineTo(p.x-w,p.y+2*w);c.fill();return;
+    }
+    // Fast cinders or static-charge trails, tapering to the previous tick.
+    c.beginPath();c.moveTo(p.x,p.y);
+    c.quadraticCurveTo(p.x-dx-w,p.y-dy-3*w,p.x-1.9*dx,p.y-1.9*dy);
+    c.quadraticCurveTo(p.x-dx+w,p.y-dy+2*w,p.x,p.y);c.fill();return;
+  }
   c.beginPath();
   c.moveTo(p.x-p.size,p.y+p.size*.7);c.lineTo(p.x+p.size,p.y-p.size*.7);
   c.lineTo(p.x-dx,p.y-dy);c.closePath();c.fill();

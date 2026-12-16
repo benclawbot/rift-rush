@@ -465,8 +465,17 @@ export class Arena {
   }
   drawEffects(c){
     const reduced=this.reduce?.matches??false;
-    for(const p of this.shots){
+    // Both sides of a trade get full contact art. At combo speed older
+    // punches leave only their falling flecks rather than stacking bursts.
+    let first=this.shots.length, budget=2;
+    while(first>0&&budget>0){
+      const p=this.shots[--first];
+      if(p.type==='burst'&&!p.volumeImpact)budget--;
+    }
+    for(let i=0;i<this.shots.length;i++){
+      const p=this.shots[i];
       if(p.type==='burst'){
+        if(!reduced&&i<first)continue;
         if(p.volumeImpact&&!reduced)continue; // single authored impact, not a second glowing center
         if(isSignatureHit(p))drawSignatureContactCore(c,p,reduced);
         else drawImpact(c,p,reduced,drawVesperFinisher);

@@ -3,6 +3,13 @@ const clamp = (value, low, high) => Math.max(low, Math.min(high, value));
 const cc = (root, ...notes) => [root, notes];
 const volume = (value, current) => Number.isFinite(value) ? clamp(value, 0, 1) : current;
 
+// These are the visible 0–10 Options values, not Web Audio gain units.
+// A stored zero is a choice, not a missing setting.
+export function soundPreferences(saved = {}) {
+  const level = (v, fallback) => Number.isInteger(v) && v >= 0 && v <= 10 ? v : fallback;
+  return { music: level(saved.music, 5), effects: level(saved.effects, 8), muted: saved.muted === true };
+}
+
 // MintoDog, CC0. Each MP3 has 100 ms of wrapped audio at both ends so
 // decoder padding stays outside the loop. Periods are original PCM frames.
 const FIGHT_MUSIC = {
@@ -234,9 +241,10 @@ export class AudioEngine {
     this.fightOffset = 0;
     this.track = null;
     this.timer = null;
-    this.musicVolume = 0.7;
-    this.effectsVolume = 0.8;
-    this.muted = false;
+    const defaults = soundPreferences();
+    this.musicVolume = defaults.music / 10;
+    this.effectsVolume = defaults.effects / 10;
+    this.muted = defaults.muted;
     this.lastMove = -Infinity;
     this.resumePending = null;
     this.suspendPending = null;
@@ -285,7 +293,7 @@ export class AudioEngine {
   }
 
   unlock(event) {
-    if (typeof window === "undefined" || this.hidden()) return Promise.resolve(false);
+    if (this.muted || typeof window === "undefined" || this.hidden()) return Promise.resolve(false);
     const gesture = activeGesture(event);
     if (!this.context || this.context.state === "closed") {
       if (!gesture) return Promise.resolve(false);

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import * as catalog from '../dist/catalog.js';
+import {soundPreferences} from '../dist/audio.js';
 
 const read=name=>readFileSync(new URL('../dist/'+name,import.meta.url),'utf8');
 const game=read('game.js');
@@ -28,7 +29,7 @@ function storage(){
 }
 function menu(localStorage=storage()){
   const handlers={},commands=[],notices=[],sounds=[],rumble=[],screens=[];
-  const ctx={...catalog,localStorage,view:'home',document:{},matchMedia:()=>({matches:false}),
+  const ctx={...catalog,soundPreferences,localStorage,view:'home',document:{},matchMedia:()=>({matches:false}),
     window:{addEventListener:(name,fn)=>handlers[name]=fn},game:{contains:()=>true},
     nav:cmd=>commands.push(cmd),buttons:()=>{ctx.document.activeElement=null;},
     guideContent:noop,guide:noop,mapContent:noop,notice:text=>notices.push(text),
@@ -83,6 +84,21 @@ test('blocked and silently dropped mapping writes keep active controls without a
     assert.match(m.notices.at(-1),/not saved.*reload/i);
     assert.equal(m.sounds.includes('confirm'),false);
   }
+});
+test('a change to controller preferences keeps explicit mute and zero music after reload',()=>{
+  const local=storage();
+  const fresh=menu(local).prefs;
+  assert.equal(fresh.music,5);
+  assert.equal(fresh.muted,false);
+  local.setItem('rift-options',JSON.stringify({music:0,muted:true,shake:false}));
+  const m=menu(local);
+  m.options();
+  m.ctx.items.find(([name])=>name==='Controller rumble')[1](1);
+  const saved=menu(local).prefs;
+  assert.equal(saved.music,0);
+  assert.equal(saved.muted,true);
+  assert.equal(saved.rumble,true);
+  assert.equal(saved.shake,false);
 });
 for(const shake of [true,false])for(const rumble of [true,false])test('shake '+shake+', rumble '+rumble+' persist and drive independent outputs',()=>{
   const local=storage();

@@ -14,11 +14,12 @@ present, and use the combat event’s position as a fallback.
 The loader fetches WebP sheets only for the selected matchup. The
 illustrated character-picker portraits are separate from these sheets.
 
-## Kai and Vesper: painted match sprites
+## Painted match sprites
 
 Kai's sleeveless vest has an open neckline, no scarf or floating cloth.
-Vesper wears a cropped berry jacket and violet hand wraps. Both fighters
-use their new artwork in movement, defense, attacks, reactions, throws,
+Vesper wears a cropped berry jacket and violet hand wraps. Onyx keeps his amber visor, beard, gold harness and armored gloves. Rei's
+cyan kerchief sits inside the collar of the dark hood, without long loose
+tails. All four fighters use their painted artwork in movement, defense, attacks, reactions, throws,
 victory and the fallback still. Frame counts include all authored timings,
 not necessarily unique images: the exporter can reuse the same cell.
 
@@ -26,12 +27,21 @@ not necessarily unique images: the exporter can reuse the same cell.
 | --- | ---: | ---: | ---: |
 | Kai | 11 | 33 | 406 |
 | Vesper | 11 | 26 | 362 |
+| Onyx | 11 | 39 | 461 |
+| Rei | 11 | 33 | 396 |
 
-### Rebuild these two packs
+Onyx adds 152 entries to his original 309: 13 whole-figure variants
+for tight stances, steps and blocks, plus close/medium punches, kicks and
+heavy attacks. The guard and step variants use a gap below 152. The attack
+variant locks at contact on the existing short/medium/long selector. The
+extra poses are authored by `onyx-range.cjs` at export, without changing
+damage, collision shapes, clocks or the original clips' anchor coordinates.
 
-`scripts/roster-bake/match-plates.png` is original generated character
+### Rebuild the four packs
+
+`scripts/roster-bake/match-plates.png` and `onyx-rei-plates.png` are original generated character
 art, not gameplay captured from another game. The offline painter uses the
-illustrated details in this plate and `paint-keys.json.gz` (pose coordinates,
+illustrated details in these plates and `paint-keys.json.gz` (pose coordinates,
 including the seated head profile) to draw whole match frames. Scarf
 geometry is not part of the painter. The resulting WebP files and their
 JSON books are the only runtime assets. Existing game logic supplies move
@@ -45,9 +55,11 @@ export RIFT_OUT="$(mktemp -d)"
 node scripts/roster-bake/paint.cjs
 diff -qr dist/assets/roster-baked/kai "$RIFT_OUT/kai"
 diff -qr dist/assets/roster-baked/vesper "$RIFT_OUT/vesper"
+diff -qr dist/assets/roster-baked/onyx "$RIFT_OUT/onyx"
+diff -qr dist/assets/roster-baked/rei "$RIFT_OUT/rei"
 ```
 
-Append `kai` or `vesper` to the paint command to export just that
+Append `kai`, `vesper`, `onyx` or `rei` to the paint command to export just that
 fighter. Use a fresh output folder. After changing the artwork, inspect
 the results and replace that actor's directory as a unit; the named pages
 can change between exports. WebP compression may differ across platforms.
@@ -72,11 +84,10 @@ tick 12. Check both facings, knockdown and recovery, ankle and neck
 connections, and that the silhouettes read at phone size. Matching
 markers alone cannot establish that a painted glove or boot looks right.
 
-## Onyx and Rei, and archived pose sources for Kai and Vesper
+## Archived 3D pose sources
 
 The commands below recreate the earlier 3D-based pose pipeline, not the
-new Kai and Vesper painted art. Do not deploy its Kai or Vesper pages
-directly. Onyx and Rei still use this exporter.
+current painted art. Do not deploy its pages directly.
 
 The archived authoring build is the Git revision
 `9f344449561bc25b593bedbeafe13300722f351c`. Use a separate checkout for its
@@ -99,8 +110,7 @@ RIFT_SCALE=.8 RIFT_POSE_MODULE=scripts/roster-bake/rei.mjs node scripts/roster-b
 RIFT_SCALE=1 RIFT_POSE_MODULE=scripts/roster-bake/vesper-offline.mjs node scripts/roster-bake/bake.cjs vesper
 ```
 
-For Onyx and Rei, copy each fighter's manifest, fallback image and manifest-listed WebP sheets
-to `dist/assets/roster-baked/<fighter>/`. Remove retired atlas pages not in the new manifest.
+Use the painted exporter above to produce final sheets for all four fighters.
 `npm test` verifies all attack contact frames and roster asset bounds.
 
 ## Kai and Rei: stance and anatomical pass
